@@ -13,7 +13,7 @@
   <div class="clip-body">
     <div class="clip-meta">
       <span><span class="tag st-{{ c.state }}">{{ 'sending now' if c.post_now and c.state == 'scheduled' else c.label }}</span>{% if c.deployed and c.state == 'scheduled' and not c.post_now %} <span class="tag st-scheduled">deployed</span>{% endif %}</span>
-      {% if c.views is not none %}<span class="num" title="TikTok views"><i class="ph ph-eye" aria-hidden="true"></i> {{ compact(c.views) }}</span>{% else %}<span class="num muted" title="How likely a viewer watches to the end, according to the AI">Score {{ c.score }}</span>{% endif %}
+      {% if c.views is not none %}<span class="num" title="TikTok views"><i class="ph ph-eye" aria-hidden="true"></i> <span data-views-for="{{ c.id }}">{{ compact(c.views) }}</span></span>{% else %}<span class="num muted" title="How likely a viewer watches to the end, according to the AI">Score {{ c.score }}</span>{% endif %}
     </div>
     <h3 id="h-{{ c.id }}" class="clip-hook">{{ c.hook }}</h3>
     <p class="muted small clamp">{{ c.video_title }}, {{ c.start|mmss }}-{{ c.end|mmss }}{% if c.posts %} · posted to {{ c.posts|length }} accounts{% endif %}</p>

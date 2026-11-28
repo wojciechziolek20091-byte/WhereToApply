@@ -41,7 +41,7 @@ APPROVAL_EXPIRY = timedelta(hours=24)
 DIGEST_HOUR = 20
 QA_WINDOW_VIDEOS = 10
 QA_REJECT_LIMIT = 0.80
-VIEWS_EVERY = timedelta(minutes=20)
+VIEWS_EVERY = timedelta(seconds=25)  # every tick (30 s): new posts are read often
 # Set by the dashboard (same process) to run the next tick at once.
 WAKE = threading.Event()
 MAX_PARALLEL_VIDEOS = 2  # videos clipped at the same time by the bot
@@ -108,6 +108,7 @@ class Scheduler:
         self.pipe = pipe
         self.pub = publisher
         self.notifier = notifier
+        self.views_pause_s = 1.0  # between TikTok page reads
         self.conn = pipe.conn
         self.paths = pipe.paths
         self.env_file = env_file or (pipe.cfg.config_dir.parent / ".env")
@@ -292,13 +293,14 @@ class Scheduler:
         return "\n".join(lines)
 
     def maybe_refresh_views(self, r: TickReport) -> None:
-        """Every 20 minutes, read the TikTok view counts of a few posted clips."""
+        """Every tick, read the TikTok view counts of the few posted clips whose
+        reading is most overdue (new posts every couple of minutes)."""
         last = db.kv_get(self.conn, "views_refreshed_at")
         if last and self.now - db.parse_iso(last) < VIEWS_EVERY:
             return
         with db.tx(self.conn):
             db.kv_set(self.conn, "views_refreshed_at", db.iso(self.now))
-        n = stats.refresh_views(self.conn, self.now)
+        n = stats.refresh_views(self.conn, self.now, limit=3, pause_s=self.views_pause_s)
         if n:
             r.add(f"views updated for {n} clip(s)")
             self.warn_low_reach(r)

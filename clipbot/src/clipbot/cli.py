@@ -60,13 +60,15 @@ def _drop_daily_limit(home: Path) -> None:
     """One-time changes to the settings a user already has, each applied once per
     install, so a value set again later stays:
     - 0.2.10: no daily limit (older versions saved 3).
-    - 0.3.0: 3 hashtags instead of the old default of 5."""
+    - 0.3.0: 3 hashtags instead of the old default of 5.
+    - 0.3.1: 10 minutes between posts instead of the old default of 120."""
     import contextlib
 
     path = home / "config" / "settings.yaml"
     steps = [
         (home / "config" / ".daily-limit-removed", ("publish", "posts_per_day"), None, None),
         (home / "config" / ".hashtags-3", ("post", "max_hashtags"), 5, 3),
+        (home / "config" / ".gap-10", ("publish", "min_gap_minutes"), 120, 10),
     ]
     todo = [st for st in steps if not st[0].exists()]
     if not todo or not path.is_file():

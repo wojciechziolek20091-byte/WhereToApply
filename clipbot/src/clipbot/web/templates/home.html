@@ -28,7 +28,7 @@
     <div class="tile tile-views">
       <p class="tile-label"><i class="ph ph-eye" aria-hidden="true"></i>Net views in {{ stats.month }}</p>
       <div>
-        <p class="stat" title="{{ stats.views }} views">{{ compact(stats.views) }}</p>
+        <p class="stat" title="{{ stats.views }} views" data-live="net" aria-live="polite">{{ compact(stats.views) }}</p>
         <p class="stat-note">
           {% if stats.tracked == 0 and stats.untracked %}
             Views are counted from each clip's TikTok link.
@@ -41,7 +41,7 @@
             Gained this month across all {{ stats.tracked }} posted clip{{ '' if stats.tracked == 1 else 's' }}.
           {% endif %}
           {% if stats.untracked %}<a href="/clips?tab=posted">{{ stats.untracked }} posted clip{{ '' if stats.untracked == 1 else 's' }} without a TikTok link</a> {{ 'is' if stats.untracked == 1 else 'are' }} not counted yet.{% endif %}
-          {% if stats.views_read_at %}Updated <time datetime="{{ stats.views_read_at.isoformat() }}" data-fmt="relative">{{ ago(stats.views_read_at, now) }}</time>.{% endif %}
+          <span data-live="read"{% if not stats.views_read_at %} hidden{% endif %}>Updated <time datetime="{{ stats.views_read_at.isoformat() if stats.views_read_at else '' }}" data-fmt="relative">{{ ago(stats.views_read_at, now) if stats.views_read_at else '' }}</time>.</span>
         </p>
       </div>
     </div>
@@ -101,7 +101,7 @@
       <a class="reel" href="/clips?video={{ c.video_id }}#clip-{{ c.id }}" data-preview="/clips/{{ c.id }}/video">
         <span class="reel-frame">{% if c.has_video %}<img src="/clips/{{ c.id }}/poster" alt="" width="270" height="480" loading="lazy" decoding="async">{% endif %}</span>
         <span class="reel-hook">{{ c.hook }}</span>
-        <span class="reel-meta">{% if c.views is not none %}{{ compact(c.views) }} views{% else %}{{ c.label|capitalize }}{% endif %}</span>
+        <span class="reel-meta">{% if c.views is not none %}<span data-views-for="{{ c.id }}">{{ compact(c.views) }}</span> views{% else %}{{ c.label|capitalize }}{% endif %}</span>
       </a>
       {% endfor %}
     </div>

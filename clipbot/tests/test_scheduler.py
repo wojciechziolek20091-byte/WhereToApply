@@ -72,7 +72,9 @@ def build(env, poster=None, cfg=None, clock=None):
         source_by_id=pipe.source_by_id,
     )
     notifier = FakeNotifier()
-    return Scheduler(pipe, pub, notifier), poster, notifier, clock
+    sched = Scheduler(pipe, pub, notifier)
+    sched.views_pause_s = 0
+    return sched, poster, notifier, clock
 
 
 def seed_clips(env, n: int, state: str = "qa_passed") -> list[str]:

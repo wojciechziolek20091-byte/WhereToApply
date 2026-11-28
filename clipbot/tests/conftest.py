@@ -74,3 +74,11 @@ def env(config_dir: Path):
     conn = db.connect(paths.db)
     db.sync_sources(conn, cfg.sources)
     return cfg, paths, conn
+
+
+@pytest.fixture(autouse=True)
+def _no_tiktok_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never read real TikTok pages (the bot reads views every tick)."""
+    from clipbot import stats
+
+    monkeypatch.setattr(stats, "fetch_views", lambda video_id, http=None: None)

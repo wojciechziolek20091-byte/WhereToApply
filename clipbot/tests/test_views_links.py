@@ -96,3 +96,48 @@ def test_link_form_on_a_posted_clip(config_dir: Path, monkeypatch) -> None:
     }
     r = c.post("/clips/c1/tiktok-link", data=form, follow_redirects=True)
     assert "42 views so far" in r.text
+
+
+def test_views_update_themselves(config_dir: Path) -> None:
+    from clipbot.config import load_config
+    from clipbot.models import DataPaths
+    from tests.test_web import client
+
+    cfg = load_config(config_dir, env_file=None)
+    conn = db.connect(DataPaths(cfg.settings.data_dir).db)
+    db.sync_sources(conn, cfg.sources)
+    seed((cfg, DataPaths(cfg.settings.data_dir), conn))
+    c = client(config_dir)
+    now = db.utcnow()
+    conn.execute(
+        "UPDATE clips SET state = 'published', published_at = ?, views = 12345, views_at = ?",
+        (db.iso(now), db.iso(now)),
+    )
+    conn.execute(
+        "INSERT INTO clip_views(clip_id, ts, views) VALUES ('c1', ?, 12345)", (db.iso(now),)
+    )
+    data = c.get("/views.json").json()
+    assert data["net"] == 12345 and data["net_text"] == "12.3K" and data["clips"] == {"c1": "12.3K"}
+    assert 'data-live="net"' in c.get("/").text
+    assert 'data-views-for="c1"' in c.get("/clips?tab=posted").text
+
+
+def test_new_posts_are_read_every_couple_of_minutes(env) -> None:
+    seed(env)
+    conn = env[2]
+    conn.execute(
+        "UPDATE clips SET state = 'published', published_at = ?, submitted_at = ?, "
+        f"post_url = 'https://www.tiktok.com/@_/video/{POST}'",
+        (db.iso(T0), db.iso(T0)),
+    )
+    reads = []
+
+    def fetch(vid):
+        reads.append(vid)
+        return 50
+
+    for tick in range(11):  # a tick every 30 s for 5 minutes
+        stats.refresh_views(conn, T0 + timedelta(seconds=30 * tick), fetch=fetch, pause_s=0)
+    assert len(reads) == 3  # at 0:00, 2:30 and 5:00: more than 2 minutes apart
+    # Unchanged readings are not stored again.
+    assert conn.execute("SELECT COUNT(*) FROM clip_views").fetchone()[0] == 1

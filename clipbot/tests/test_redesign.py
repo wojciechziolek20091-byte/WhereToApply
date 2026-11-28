@@ -86,8 +86,8 @@ def test_views_are_read_for_posted_clips(env) -> None:
     assert sorted(seen) == ["111111111", "222222222"]
     assert conn.execute("SELECT views FROM clips WHERE id = 'clip00'").fetchone()[0] == 500
     # Read again only once they are stale.
-    assert stats.refresh_views(conn, DAY1 + timedelta(hours=1), fetch=fetch, pause_s=0) == 0
-    s = stats.home_stats(conn, DAY1 + timedelta(hours=1), DAY1.tzinfo)
+    assert stats.refresh_views(conn, DAY1 + timedelta(minutes=1), fetch=fetch, pause_s=0) == 0
+    s = stats.home_stats(conn, DAY1 + timedelta(minutes=1), DAY1.tzinfo)
     assert s["views"] == 500 and s["posted"] == 2 and s["tracked"] == 2
 
 

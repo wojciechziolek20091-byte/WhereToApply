@@ -237,6 +237,31 @@ def create_app(
                 working=len([j for j in st.progress(conn, now) if not j["outcome"]]),
             )
 
+    @app.get("/views.json", dependencies=deps)
+    def views_json() -> JSONResponse:
+        """Views for the page to update itself every 30 seconds."""
+        cfg = config()
+        now = clock()
+        with database(cfg) as (conn, _):
+            s = stats_mod.home_stats(conn, now, cfg.settings.tz)
+            clips = {
+                r["id"]: stats_mod.compact(r["views"])
+                for r in conn.execute(
+                    "SELECT id, views FROM clips WHERE state = 'published' AND views IS NOT NULL"
+                )
+            }
+        read = s["views_read_at"]
+        return JSONResponse(
+            {
+                "net": s["views"],
+                "net_text": stats_mod.compact(s["views"]),
+                "per_post": stats_mod.compact(s["per_post"]) if s["per_post"] else None,
+                "read_at": read.isoformat() if read else None,
+                "clips": clips,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.get("/upload", response_class=HTMLResponse, dependencies=deps)
     def upload(request: Request) -> Any:
         cfg = config()

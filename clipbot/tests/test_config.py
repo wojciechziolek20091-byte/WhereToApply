@@ -179,3 +179,21 @@ def test_old_saved_daily_limit_is_cleared_once(tmp_path: Path) -> None:
     path.write_text(re.sub(r"posts_per_day:[^#\n]*", "posts_per_day: 20 ", path.read_text()))
     _drop_daily_limit(tmp_path)  # a limit set again later is left alone
     assert load_settings(path).publish.posts_per_day == 20
+
+
+def test_old_two_hour_gap_becomes_ten_minutes_once(tmp_path: Path) -> None:
+    import re
+
+    from clipbot.cli import _drop_daily_limit
+    from clipbot.config import load_settings
+
+    (tmp_path / "config").mkdir()
+    path = tmp_path / "config" / "settings.yaml"
+    text = (REPO_CONFIG / "settings.yaml").read_text()
+    path.write_text(re.sub(r"min_gap_minutes: \d+", "min_gap_minutes: 120", text))
+    assert load_settings(REPO_CONFIG / "settings.yaml").publish.min_gap_minutes == 10
+    _drop_daily_limit(tmp_path)
+    assert load_settings(path).publish.min_gap_minutes == 10
+    path.write_text(re.sub(r"min_gap_minutes: \d+", "min_gap_minutes: 120", path.read_text()))
+    _drop_daily_limit(tmp_path)  # set back to 120 by hand later: it stays
+    assert load_settings(path).publish.min_gap_minutes == 120

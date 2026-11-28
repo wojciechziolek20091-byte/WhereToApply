@@ -144,3 +144,36 @@ document.addEventListener("click", (e) => {
   a.replaceWith(v);
   v.focus();
 });
+
+// Views update themselves every 30 seconds (Home and the clip cards), only while
+// the tab is visible.
+(() => {
+  const net = document.querySelector('[data-live="net"]');
+  if (!net && !document.querySelector("[data-views-for]")) return;
+  const update = async () => {
+    if (document.hidden) return;
+    let data;
+    try {
+      const r = await fetch("/views.json", { cache: "no-store", headers: { Accept: "application/json" } });
+      if (!r.ok) return;
+      data = await r.json();
+    } catch { return; }
+    if (net && net.textContent !== data.net_text) {
+      net.textContent = data.net_text;
+      net.title = `${data.net} views`;
+    }
+    const read = document.querySelector('[data-live="read"]');
+    if (read && data.read_at) {
+      read.hidden = false;
+      const t = read.querySelector("time");
+      t.setAttribute("datetime", data.read_at);
+    }
+    document.querySelectorAll("[data-views-for]").forEach((el) => {
+      const v = data.clips[el.dataset.viewsFor];
+      if (v !== undefined && el.textContent !== v) el.textContent = v;
+    });
+    formatTimes();
+  };
+  setInterval(update, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) update(); });
+})();

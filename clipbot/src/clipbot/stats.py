@@ -21,7 +21,7 @@ from clipbot.logging import get_logger
 
 log = get_logger(__name__)
 
-STALE_AFTER = timedelta(hours=3)  # read a clip's views again after this
+STALE_AFTER = timedelta(minutes=2)  # the most often a clip's views are read
 TRACK_FOR = timedelta(days=90)  # stop reading clips posted longer ago
 _ID = re.compile(r"tiktok\.com/.*?/video/(\d{8,})")
 _DATA = re.compile(r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', re.S)
@@ -89,18 +89,20 @@ def clip_views_now(row: Any, fetch: Any = None) -> int | None:
 def stale_after(age: timedelta) -> timedelta:
     """How old a clip's view reading may get: often while it is new (posts collect
     almost all their reach in the first ten days), rarely after."""
-    if age < timedelta(days=3):
+    if age < timedelta(days=1):
         return STALE_AFTER
+    if age < timedelta(days=3):
+        return timedelta(minutes=15)
     if age < timedelta(days=10):
-        return timedelta(hours=12)
-    return timedelta(hours=48)
+        return timedelta(hours=6)
+    return timedelta(hours=24)
 
 
 def refresh_views(
     conn: sqlite3.Connection,
     now: datetime,
     limit: int = 5,
-    fetch: Any = fetch_views,
+    fetch: Any = None,
     pause_s: float = 2.0,
 ) -> int:
     """Read the views of up to `limit` posted clips whose reading is most overdue.
@@ -142,10 +144,15 @@ def refresh_views(
                 (db.iso(now), views, r["id"]) if views is not None else (db.iso(now), r["id"]),
             )
             if views is not None:
-                conn.execute(
-                    "INSERT INTO clip_views(clip_id, ts, views) VALUES (?, ?, ?)",
-                    (r["id"], db.iso(now), views),
-                )
+                last = conn.execute(
+                    "SELECT views FROM clip_views WHERE clip_id = ? ORDER BY ts DESC LIMIT 1",
+                    (r["id"],),
+                ).fetchone()
+                if last is None or last[0] != views:  # unchanged readings add nothing
+                    conn.execute(
+                        "INSERT INTO clip_views(clip_id, ts, views) VALUES (?, ?, ?)",
+                        (r["id"], db.iso(now), views),
+                    )
                 traction.record_two_day_views(conn, r["id"], views, now)
                 done += 1
     return done

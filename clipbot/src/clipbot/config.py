@@ -174,7 +174,7 @@ class PublishSettings(_Strict):
     # turns (copies of one clip on accounts you run compete with each other and
     # can get them banned together); "mirror" posts every clip to every account.
     accounts_mode: Literal["spread", "mirror"] = "spread"
-    min_gap_minutes: int = Field(120, ge=0)
+    min_gap_minutes: int = Field(10, ge=0)
     windows: list[PublishWindow]
 
     @field_validator("windows", mode="before")

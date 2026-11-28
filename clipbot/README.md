@@ -234,7 +234,8 @@ is not reachable; that is deliberate.
 
 - **Posting windows** take a few clips at once, depending on how many are queued:
   1 clip while up to 3 wait, 2 up to 8, 3 up to 15, 5 up to 30, then 8, 10 minutes apart. The
-  first post of a window keeps the usual gap (`min_gap_minutes`) from the last one.
+  first post of a window keeps the usual gap (`min_gap_minutes`, 10 minutes by
+  default) from the last one.
 - **Deploy all** clips skip the windows and post one at a time, the usual gap apart.
   **Turn Off Deploy** (on the video's clips, under a finished video on Upload, or
   for everything in the Queue) sends them back to waiting for the windows.
