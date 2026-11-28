@@ -177,3 +177,18 @@ document.addEventListener("click", (e) => {
   setInterval(update, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) update(); });
 })();
+
+// Panels that refresh themselves (the autoclipper's status), while visible.
+document.querySelectorAll("[data-fragment]").forEach((box) => {
+  let last = box.innerHTML.trim();
+  const refresh = async () => {
+    if (document.hidden) return;
+    try {
+      const r = await fetch(box.dataset.fragment, { credentials: "same-origin", cache: "no-store" });
+      if (!r.ok) return;
+      const html = (await r.text()).trim();
+      if (html !== last) { last = html; box.innerHTML = html; formatTimes(); }
+    } catch (_) { /* briefly offline */ }
+  };
+  setInterval(refresh, Number(box.dataset.every) || 10000);
+});

@@ -3,9 +3,54 @@
 {% block content %}
 <section class="upload-head">
   <h1>Upload clips</h1>
-  <p>Paste a YouTube link. The finished clips appear below it in about a minute.</p>
+  <p>{% if tab == 'auto' %}Let clip mob clip and post a channel on its own, every day.{% else %}Paste a YouTube link. The finished clips appear below it in about a minute.{% endif %}</p>
 </section>
 
+<nav class="tabs" aria-label="How to clip">
+  <a href="/upload" {% if tab == 'link' %}aria-current="page"{% endif %}><i class="ph ph-link-simple" aria-hidden="true"></i>One Video</a>
+  <a href="/upload?tab=auto" {% if tab == 'auto' %}aria-current="page"{% endif %}><i class="ph ph-robot" aria-hidden="true"></i>Autoclipper{% if auto.enabled %} <span class="live-dot" title="Running"></span>{% endif %}</a>
+</nav>
+
+{% if tab == 'auto' %}
+<section class="panel" aria-labelledby="ac-h">
+  <div data-fragment="/autoclip/panel" data-every="10000" aria-live="polite">{% include "_autoclip.html" %}</div>
+</section>
+
+<section class="panel" aria-labelledby="acf-h">
+  <h2 id="acf-h">{{ 'Change the autoclipper' if auto.source_id else 'Start the autoclipper' }}</h2>
+  <form method="post" action="/autoclip/start" class="auto-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="ac-link">YouTube channel {% if auto.source_id %}<span class="muted">(leave empty to keep {{ auto.channel }})</span>{% endif %}</label>
+    <input id="ac-link" name="link" type="url" inputmode="url" spellcheck="false" autocomplete="off" placeholder="https://www.youtube.com/@yourchannel" {{ '' if auto.source_id else 'required' }}>
+    <fieldset class="rights">
+      <legend>Whose videos are these?</legend>
+      {% for key, label in rights.items() %}
+      <label class="choice"><input type="radio" name="rights" value="{{ key }}" {{ 'checked' if key == 'own' }}><span>{{ label }}</span></label>
+      {% endfor %}
+      <p class="muted small">clip mob only uses videos you are allowed to reuse.</p>
+    </fieldset>
+    <div class="permission-box">
+      <label for="ac-perm">Your proof of permission</label>
+      <input id="ac-perm" name="permission_ref" type="text" autocomplete="off" placeholder="Email from the creator, 2 Nov 2026…">
+    </div>
+    <label for="ac-n">Clips a day</label>
+    <input id="ac-n" name="clips_per_day" type="number" min="1" max="500" inputmode="numeric" required value="{{ auto.target }}">
+    <p class="muted small">Newest videos first, then older ones. Posted in your posting windows ({% for w in s.publish.windows %}{{ w.start.strftime('%H:%M') }}-{{ w.end.strftime('%H:%M') }}{{ ', ' if not loop.last }}{% endfor %}){% if auto.accounts|length > 1 %}, {{ 'each clip to one of' if auto.mode == 'spread' else 'every clip to all' }} your {{ auto.accounts|length }} TikTok accounts{% endif %}.</p>
+    {% if s.dry_run and auto.tiktok %}
+    <label class="toggle"><input type="checkbox" name="live" checked><span><span class="toggle-title">Post to TikTok for real</span><span class="muted small">Turns practice mode off. Without this, clips are made and checked but never posted.</span></span></label>
+    {% endif %}
+    <div class="setup-actions">
+      <button class="btn primary" data-busy="Starting…"><i class="ph ph-play" aria-hidden="true"></i>{{ 'Save and Run' if auto.source_id else 'Start Autoclipper' }}</button>
+      {% if auto.enabled %}<button class="btn ghost" type="submit" form="ac-stop" data-busy="Stopping…"><i class="ph ph-stop" aria-hidden="true"></i>Stop Autoclipper</button>{% endif %}
+    </div>
+  </form>
+  {% if auto.enabled %}
+  <form id="ac-stop" method="post" action="/autoclip/stop" data-confirm="Stop the autoclipper? Clips already made still post in your posting windows.">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+  </form>
+  {% endif %}
+</section>
+{% else %}
 <section class="panel" aria-label="Clip a video">
   <form method="post" action="/clip" class="link-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -23,6 +68,8 @@
     <p class="muted small">Accepted when the channel is in your sources with a rights tag, or the video is Creative Commons. Paste the same link again for more clips.</p>
   </form>
 </section>
+
+{% endif %}
 
 <section class="panel" aria-labelledby="progress-h" id="progress"{% if not jobs %} hidden{% endif %}>
   <h2 id="progress-h">Clipping Now</h2>

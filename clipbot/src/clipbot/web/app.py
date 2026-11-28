@@ -277,7 +277,104 @@ def create_app(
                 jobs=st.progress(conn, now),
                 stages=st.STAGES,
                 max_clips=MAX_CLIPS,
+                tab="auto" if request.query_params.get("tab") == "auto" else "link",
+                auto=autoclip_view(conn, cfg, now),
+                rights=acc.RIGHTS_CHOICES,
+                accounts=account_status(cfg),
             )
+
+    def autoclip_view(conn: Any, cfg: AppConfig, now: datetime) -> dict[str, Any]:
+        from clipbot import autoclip
+
+        view = autoclip.status(conn, cfg, now)
+        turns = turn_accounts(cfg)
+        view["accounts"] = [label for _, label in turns] or [
+            a.label for a in tiktok_accounts(cfg) if not a.problem
+        ]
+        view["practice"] = cfg.settings.dry_run
+        view["tiktok"] = bool(tiktok_label(cfg))
+        view["mode"] = cfg.settings.publish.accounts_mode
+        view["hold"] = cfg.settings.review_mode == "hold"
+        nxt = st.posting_queue(conn, cfg.settings, now, accounts=turns)
+        view["next_post"] = next((q for q in nxt if q["eta"]), None)
+        view["per_account"] = (
+            -(-cfg.settings.autoclip.clips_per_day // len(turns)) if turns else None
+        )
+        return view
+
+    @app.get("/autoclip/panel", response_class=HTMLResponse, dependencies=deps)
+    def autoclip_panel(request: Request) -> HTMLResponse:
+        """The autoclipper's status, polled by the Upload page."""
+        cfg = config()
+        with database(cfg) as (conn, _):
+            return page(request, "_autoclip.html", cfg, auto=autoclip_view(conn, cfg, clock()))
+
+    @app.post("/autoclip/start", dependencies=post_deps)
+    async def autoclip_start(request: Request) -> RedirectResponse:
+        """Start (or change) the autoclipper: a channel, and clips a day."""
+        from clipbot.scheduler import WAKE
+
+        form = await request.form()
+        to = "/upload?tab=auto"
+        cfg = config()
+        link = str(form.get("link", "")).strip()
+        try:
+            per_day = int(str(form.get("clips_per_day", "")).strip())
+        except ValueError:
+            return back(to, "Enter how many clips a day, for example 20.", error=True)
+        if not 1 <= per_day <= 500:
+            return back(to, "Choose between 1 and 500 clips a day.", error=True)
+        source_id = cfg.settings.autoclip.source_id
+        try:
+            if link:
+                ref = acc.resolve_channel(link, youtube_client(cfg))
+                have = next(
+                    (c for c in cfg.sources if c.youtube_channel_id == ref.channel_id), None
+                )
+                if have is not None and have.rights:
+                    source_id = have.id
+                    if not have.enabled:
+                        acc.set_channel_enabled(config_dir / "sources.yaml", have.id, True)
+                else:
+                    if have is not None:
+                        acc.remove_channel(config_dir / "sources.yaml", have.id)
+                    source_id = acc.add_channel(
+                        config_dir / "sources.yaml",
+                        ref,
+                        str(form.get("rights", "")),
+                        str(form.get("permission_ref", "")),
+                    )
+            elif not source_id:
+                return back(to, "Paste a link to your YouTube channel first.", error=True)
+            changes: dict[tuple[str, ...], Any] = {
+                ("autoclip", "enabled"): True,
+                ("autoclip", "source_id"): source_id,
+                ("autoclip", "clips_per_day"): per_day,
+                ("review_mode",): "auto",  # it runs on its own: no approval step
+            }
+            if form.get("live") == "on":
+                changes[("dry_run",)] = False
+            update_settings(config_dir / "settings.yaml", changes)
+        except (acc.SetupError, SettingsFormError) as e:
+            return back(to, str(e), error=True)
+        with database(config()) as (conn, _), db.tx(conn):
+            conn.execute("DELETE FROM kv WHERE key = 'autoclip:checked_at'")
+        WAKE.set()  # the bot takes its first step now
+        return back(
+            to, f"Autoclipper on: {per_day} clip{'' if per_day == 1 else 's'} a day. "
+            "It starts with the channel's newest videos."
+        )  # fmt: skip
+
+    @app.post("/autoclip/stop", dependencies=post_deps)
+    def autoclip_stop() -> RedirectResponse:
+        try:
+            update_settings(config_dir / "settings.yaml", {("autoclip", "enabled"): False})
+        except SettingsFormError as e:
+            return back("/upload?tab=auto", str(e), error=True)
+        return back(
+            "/upload?tab=auto",
+            "Autoclipper off. Clips already made still post in your posting windows.",
+        )
 
     @app.get("/progress", response_class=HTMLResponse, dependencies=deps)
     def progress_fragment(request: Request) -> HTMLResponse:
@@ -1220,6 +1317,31 @@ def _set(doc: Any, path: list[str], value: Any) -> bool:
         return False
     node[path[-1]] = value
     return True
+
+
+def update_settings(path: Path, changes: dict[tuple[str, ...], Any]) -> None:
+    """Set a few values in settings.yaml, keeping its comments. Validates before
+    writing; an invalid change raises SettingsFormError and changes nothing."""
+    import yaml as pyyaml
+    from ruamel.yaml import YAML
+
+    y = YAML()
+    y.preserve_quotes = True
+    doc = y.load(path.read_text(encoding="utf-8")) or {}
+    for keys, value in changes.items():
+        _set(doc, list(keys), value)
+    buf = io.StringIO()
+    y.dump(doc, buf)
+    text = buf.getvalue()
+    try:
+        Settings.model_validate(pyyaml.safe_load(text))
+    except ValidationError as e:
+        first = e.errors()[0]
+        where = ".".join(str(p) for p in first["loc"])
+        raise SettingsFormError(f"{where}: {first['msg'].removeprefix('Value error, ')}") from None
+    tmp = path.with_suffix(".yaml.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def save_settings_form(path: Path, form: dict[str, Any]) -> bool:

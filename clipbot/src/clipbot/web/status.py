@@ -184,7 +184,7 @@ def posting_queue(
         order = sorted(posts, key=lambda a: posts[a][-1] if posts[a] else datetime.min.replace(
             tzinfo=now.tzinfo))  # fmt: skip
         for a in order:
-            x, why = posting.earliest(s, start, posts[a], share, kind)
+            x, why = posting.earliest(s, start, posts[a], share, kind, accounts=len(names) or 1)
             if x is not None and (best is None or x < best[0]):
                 best = (x, why, a)
         if best is None:

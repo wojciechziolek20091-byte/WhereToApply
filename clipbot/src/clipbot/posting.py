@@ -7,12 +7,17 @@ dashboard's Queue tab (which shows the order and times ahead of time).
 - "Deploy all" clips skip the windows and post one at a time, the usual gap apart.
 - "Send now" clips skip windows and gaps.
 - An optional daily limit (`posts_per_day`); none by default.
+- The autoclipper (`autoclip.clips_per_day`) sets the pace instead: each window
+  takes its share of the day's number (by its length), spaced to fit inside it,
+  and no more than that number goes out a day (per account when they take turns).
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from datetime import datetime, timedelta
+from typing import Any
 
 from clipbot.config import Settings
 
@@ -59,15 +64,42 @@ def next_window_start(s: Settings, t: datetime) -> datetime | None:
     return later[0] if later else None
 
 
+def autoclip_plan(s: Settings, accounts: int = 1) -> tuple[int, dict[tuple[int, int], int]] | None:
+    """With the autoclipper on: (posts a day on one timeline, posts per window,
+    keyed by the window's start (hour, minute)). None when it is off."""
+    a = s.autoclip
+    if not a.enabled:
+        return None
+    per_day = math.ceil(a.clips_per_day / max(accounts, 1))
+    if s.publish.posts_per_day:
+        per_day = min(per_day, s.publish.posts_per_day)
+    lengths = {(w.start.hour, w.start.minute): _minutes(w) for w in s.publish.windows}
+    total = sum(lengths.values()) or 1
+    return per_day, {k: max(1, math.ceil(per_day * m / total)) for k, m in lengths.items()}
+
+
+def _minutes(w: Any) -> int:
+    start = w.start.hour * 60 + w.start.minute
+    end = w.end.hour * 60 + w.end.minute
+    return (end - start) % (24 * 60) or 24 * 60
+
+
 def earliest(
-    s: Settings, t: datetime, posts: Sequence[datetime], queued: int, kind: str = "window"
+    s: Settings,
+    t: datetime,
+    posts: Sequence[datetime],
+    queued: int,
+    kind: str = "window",
+    accounts: int = 1,
 ) -> tuple[datetime | None, str]:
     """The earliest moment at or after `t` a clip may post, and what it waits for.
 
     `posts`: when earlier posts went out, oldest first. `queued`: clips waiting to
     post. `kind`: "window" (normal), "deployed" (Deploy all) or "now" (Send now).
-    None when no window is ever open."""
-    limit = s.publish.posts_per_day  # None: no daily limit
+    None when no window is ever open. `accounts`: how many accounts take turns
+    (each has its own timeline), for the autoclipper's share per account."""
+    plan = autoclip_plan(s, accounts)
+    limit = plan[0] if plan else s.publish.posts_per_day  # None: no daily limit
     gap = timedelta(minutes=s.publish.min_gap_minutes)
     x, why = t, "next in line"
     for _ in range(100):  # move x forward until every rule allows a post
@@ -90,17 +122,28 @@ def earliest(
             x, why = nxt, "next posting window"
             continue
         in_window = [q for q in posts if w[0] <= q < w[1]]
-        # Sized by the queue as it was when the window opened: posts already made
-        # in this window count back in.
-        n = per_window(queued + len(in_window))
+        burst = BURST_GAP
+        if plan:
+            local = w[0].astimezone(s.tz)
+            n = plan[1].get((local.hour, local.minute), 1)
+            # Spaced to fit: 25 clips in a two-hour window go about 5 minutes apart.
+            burst = max(timedelta(minutes=1), min(BURST_GAP, (w[1] - w[0]) / n))
+        else:
+            # Sized by the queue as it was when the window opened: posts already
+            # made in this window count back in.
+            n = per_window(queued + len(in_window))
         if len(in_window) >= n:
             nxt = next_window_start(s, x)
             if nxt is None:
                 return None, "no posting windows set"
-            x, why = nxt, f"{n} per window with {queued + len(in_window)} queued"
+            x, why = nxt, (
+                f"{n} in this window for {s.autoclip.clips_per_day} a day"
+                if plan else f"{n} per window with {queued + len(in_window)} queued"
+            )  # fmt: skip
             continue
-        if in_window and x < in_window[-1] + BURST_GAP:
-            x, why = in_window[-1] + BURST_GAP, "10 minutes after the previous post"
+        if in_window and x < in_window[-1] + burst:
+            mins = round(burst.total_seconds() / 60)
+            x, why = in_window[-1] + burst, f"{mins} minutes after the previous post"
             continue
         if not in_window and posts and x < posts[-1] + gap:
             x, why = posts[-1] + gap, f"{s.publish.min_gap_minutes}-minute gap between posts"

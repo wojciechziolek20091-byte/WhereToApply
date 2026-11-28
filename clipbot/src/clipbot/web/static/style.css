@@ -575,3 +575,23 @@ body.wide #practice-note { display: none; }
 .ins-bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
 .ins-bar span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
 .ins-bars .muted { text-align: right; }
+
+/* Upload tabs and the autoclipper */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 0 0 16px; overflow-x: auto; }
+.tabs a { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.tabs a[aria-current="page"] { color: var(--text, inherit); border-bottom-color: var(--accent); font-weight: 600; }
+.tabs a:hover { color: var(--text, inherit); }
+.live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 var(--accent); animation: live-pulse 2s infinite; }
+@keyframes live-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+.ac-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.ac-head h2 { margin: 0; }
+.ac-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 14px; }
+.ac-stats .stat { margin: 4px 0 6px; }
+.ac-facts { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.ac-facts li { display: flex; gap: 8px; align-items: baseline; }
+.auto-form { display: grid; gap: 8px; max-width: 560px; }
+.auto-form input[type="number"] { max-width: 9em; }
+.rights-choice { border: 0; padding: 0; margin: 6px 0; display: grid; gap: 6px; }
+.rights-choice legend { margin-bottom: 4px; font-weight: 500; }
+.auto-form:has(input[value="permission"]:checked) .permission-box { display: grid; }

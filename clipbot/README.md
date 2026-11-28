@@ -246,6 +246,28 @@ is not reachable; that is deliberate.
 - The **Queue** tab shows the order, the expected time and (with several accounts)
   the account of every queued clip.
 
+## Autoclipper
+
+**Upload → Autoclipper** runs clip mob on its own from one channel. Give it the
+channel's link, say whose videos they are, and how many clips a day you want (for
+example 50). Then, in the background:
+
+- Every couple of minutes it checks whether a day of clips is ready or on the way.
+  If not, it starts the channel's next video: the newest first (new uploads are
+  noticed within the hour), then older ones, back through the whole channel. Once
+  every video is clipped, it clips them again for more, different moments, best
+  performers first.
+- The clips are posted in your posting windows, paced so the day's number goes
+  out: each window takes its share (by its length), spaced to fit. With several
+  TikTok accounts they take turns (or every clip goes to every account, if set in
+  Settings).
+- The tab shows today's posts against the target, clips ready and on the way, the
+  next post and what the autoclipper did last. **Stop Autoclipper** stops making
+  new clips; clips already made still post.
+
+The rights check applies as for any channel. With the free AI tier (50 requests a
+day), a video takes a few requests, so very high targets can wait for the next day.
+
 ## Posting for reach
 
 How clip mob posts follows a study of TikTok's recommendation system ("What Makes a

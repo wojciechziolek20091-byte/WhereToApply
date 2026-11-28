@@ -175,6 +175,21 @@ class YouTubeAPI:
             return None
         return items[0]["id"], (items[0].get("snippet") or {}).get("title", "")
 
+    def uploads(
+        self, channel_id: str, page_token: str | None = None
+    ) -> tuple[list[str], str | None]:
+        """One page (up to 50) of a channel's uploads, newest first, and the token
+        for the next page (None at the end). 1 quota unit a page."""
+        if not channel_id.startswith("UC"):
+            raise YouTubeError(f"not a channel id: {channel_id}")
+        params = {"part": "contentDetails", "playlistId": "UU" + channel_id[2:],
+                  "maxResults": BATCH}  # fmt: skip
+        if page_token:
+            params["pageToken"] = page_token
+        data = self._get("/playlistItems", params)
+        ids = [(it.get("contentDetails") or {}).get("videoId", "") for it in data.get("items", [])]
+        return [i for i in ids if i], data.get("nextPageToken")
+
     def channel_id_for_handle(self, handle: str) -> str | None:
         data = self._get("/channels", {"part": "id", "forHandle": "@" + handle.lstrip("@")})
         items = data.get("items") or []

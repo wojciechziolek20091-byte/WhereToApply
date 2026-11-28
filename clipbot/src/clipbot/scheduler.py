@@ -375,6 +375,39 @@ class Scheduler:
         found = self.pipe.discover()
         r.add(f"discovered {len(found)}")
 
+    def maybe_autoclip(self, r: TickReport) -> None:
+        """The autoclipper: every couple of minutes, start the channel's next video
+        when fewer than a day of clips are ready or on the way (autoclip.py)."""
+        from clipbot import autoclip
+        from clipbot.sources.youtube_api import YouTubeError
+
+        if not self.cfg.settings.autoclip.enabled:
+            return
+        last = db.kv_get(self.conn, "autoclip:checked_at")
+        if last and self.now - db.parse_iso(last) < autoclip.CHECK_EVERY:
+            return
+        with db.tx(self.conn):
+            db.kv_set(self.conn, "autoclip:checked_at", db.iso(self.now))
+        try:
+            step = autoclip.AutoClipper(self.pipe).step(self.now)
+        except YouTubeAuthError:
+            raise
+        except YouTubeError as e:
+            step = autoclip.Step("error", f"YouTube: {e}")
+        autoclip.record(self.conn, step, self.now)
+        if step.action in ("started", "again", "error", "used_up"):
+            r.add(f"autoclip: {step.action} {step.detail}")
+        if step.action == "used_up" and db.kv_get(self.conn, "autoclip:used_up_alert") != (
+            self.local().date().isoformat()
+        ):
+            with db.tx(self.conn):
+                db.kv_set(self.conn, "autoclip:used_up_alert", self.local().date().isoformat())
+            self.notifier.send(
+                "clip mob: channel used up",
+                "The autoclipper has clipped every video of the channel as often as it can. "
+                "It carries on when the channel uploads something new.",
+            )
+
     def next_video(self) -> str | None:
         """The next video to move, skipping ones a fast worker (e.g. the dashboard,
         right after a link was pasted) is busy with."""
@@ -565,7 +598,9 @@ class Scheduler:
                 for a in targets}  # fmt: skip
         best: tuple[datetime, str, str] | None = None
         for a in sorted(targets, key=lambda a: last[a]):
-            at, why = posting.earliest(s, self.now, self.post_times(a), share, kind)
+            at, why = posting.earliest(
+                s, self.now, self.post_times(a), share, kind, accounts=len(targets)
+            )
             if at is not None and (best is None or at < best[0]):
                 best = (at, why, a)
         return best if best else (None, "no posting windows set", None)
@@ -613,6 +648,7 @@ class Scheduler:
         elif not paused:
             try:
                 self.maybe_discover(r)
+                self.maybe_autoclip(r)
                 self.work_one(r)
                 self.route_passed(r)
                 self.maybe_publish(r)

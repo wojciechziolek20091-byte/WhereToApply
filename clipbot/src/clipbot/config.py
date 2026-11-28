@@ -98,6 +98,15 @@ class DiscoverySettings(_Strict):
         return self
 
 
+class AutoclipSettings(_Strict):
+    """The autoclipper: clip mob runs on its own from one channel, making and
+    posting `clips_per_day` clips a day, newest videos first, then older ones."""
+
+    enabled: bool = False
+    source_id: str | None = None  # a channel in sources.yaml
+    clips_per_day: int = Field(10, ge=1, le=500)
+
+
 class ClipSettings(_Strict):
     min_seconds: float = Field(20, gt=0)
     max_seconds: float = Field(60, gt=0)
@@ -317,6 +326,7 @@ class Settings(_Strict):
     rights: RightsSettings = RightsSettings()
     post: PostSettings = PostSettings()
     end_card: EndCardSettings = EndCardSettings()
+    autoclip: AutoclipSettings = AutoclipSettings()
     acquire: AcquireSettings = AcquireSettings()
     retention: RetentionSettings = RetentionSettings()
     safety: SafetySettings = SafetySettings()

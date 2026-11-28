@@ -1,0 +1,24 @@
+{# The autoclipper's status. Expects `auto` (autoclip_view). Polled every 10 s. #}
+<div class="ac-head">
+  <h2 id="ac-h">Autoclipper</h2>
+  {% if auto.enabled %}<span class="tag st-qa_passed"><span class="live-dot"></span> Running</span>{% elif auto.source_id %}<span class="tag">Off</span>{% endif %}
+</div>
+{% if not auto.source_id %}
+<p class="muted">Give it your YouTube channel and how many clips a day you want. clip mob then runs on its own in the background: it picks the channel's newest videos first (older ones after), makes the clips, waits for your posting windows and posts them{% if auto.accounts|length > 1 %} to your {{ auto.accounts|length }} TikTok accounts{% endif %}.</p>
+{% else %}
+{% set t = auto.today %}{% set sup = auto.supply %}
+<div class="ac-stats">
+  <div><p class="tile-label">Posted today</p><p class="stat num">{{ t.posted }}<span class="muted small"> / {{ auto.target }}</span></p>
+    <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="{{ auto.target }}" aria-valuenow="{{ t.posted }}" aria-label="Posted today"><span style="width: {{ (auto.progress * 100)|round|int }}%"></span></div></div>
+  <div><p class="tile-label">Ready to post</p><p class="stat num">{{ sup.ready }}</p><p class="muted small">{{ sup.making + sup.expected }} more on the way</p></div>
+  <div><p class="tile-label">Made today</p><p class="stat num">{{ t.made }}</p><p class="muted small">from {{ auto.channel }}</p></div>
+</div>
+<ul class="ac-facts small">
+  <li><i class="ph ph-film-slate" aria-hidden="true"></i> {{ auto.used }} video{{ '' if auto.used == 1 else 's' }} clipped so far{% if auto.known %}, {{ auto.known }} found on the channel{% if auto.more_pages %} (older ones next){% endif %}{% endif %}.</li>
+  {% if auto.next_post %}<li><i class="ph ph-clock" aria-hidden="true"></i> Next post <time datetime="{{ auto.next_post.eta.isoformat() }}" data-fmt="relative">{{ ago(auto.next_post.eta, now) }}</time>{% if auto.next_post.account %} to {{ auto.next_post.account }}{% endif %}: {{ auto.next_post.hook }}</li>{% endif %}
+  {% if auto.per_account %}<li><i class="ph ph-users-three" aria-hidden="true"></i> {{ auto.per_account }} a day on each of {{ auto.accounts|join(', ') }}.</li>{% endif %}
+  {% if auto.last and auto.last.detail %}<li><i class="ph ph-info" aria-hidden="true"></i> {% if auto.last.action == 'enough' %}A day of clips is ready or on the way ({{ auto.last.detail }}).{% elif auto.last.action == 'busy' %}Clipping: {{ auto.last.detail }}.{% elif auto.last.action == 'used_up' %}Every video has been clipped as often as it can be. It carries on when the channel uploads something new.{% else %}{{ auto.last.detail|capitalize }}{% endif %} <span class="muted">(<time datetime="{{ auto.last.at }}" data-fmt="relative">earlier</time>)</span></li>{% endif %}
+</ul>
+{% if auto.practice %}<p class="notice plain">Practice mode is on, so clips are made and checked but not posted. {% if auto.tiktok %}Tick "Post to TikTok for real" below, or turn it off in Settings.{% else %}<a href="/setup/tiktok?from=settings">Connect TikTok</a> to post them.{% endif %}</p>
+{% elif not auto.tiktok %}<p class="notice plain">TikTok is not connected, so nothing is posted yet. <a href="/setup/tiktok?from=settings">Connect TikTok</a>.</p>{% endif %}
+{% endif %}
