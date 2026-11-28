@@ -82,3 +82,4 @@ def _no_tiktok_reads(monkeypatch: pytest.MonkeyPatch) -> None:
     from clipbot import stats
 
     monkeypatch.setattr(stats, "fetch_views", lambda video_id, http=None: None)
+    monkeypatch.setattr(stats, "fetch_stats", lambda video_id, http=None: None)

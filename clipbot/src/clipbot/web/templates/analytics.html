@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block title %}Analytics{% endblock %}
+{% block body_class %}wide{% endblock %}
+
+{% macro delta(change, what='') -%}
+{%- if change is not none -%}
+<span class="delta {{ 'up' if change >= 0 else 'down' }}"><i class="ph {{ 'ph-arrow-up-right' if change >= 0 else 'ph-arrow-down-right' }}" aria-hidden="true"></i>{% if change > 9 %}more than 10×{% else %}{{ '+' if change >= 0 }}{{ (change * 100)|round|int }}%{% endif %}</span>{% if what %} <span class="muted">{{ what }}</span>{% endif %}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro columns(ch, series, title_id) -%}
+{% if ch.empty %}<p class="muted">No readings in this period yet.</p>{% else %}
+<figure class="chart" aria-labelledby="{{ title_id }}">
+  <svg viewBox="0 0 {{ ch.width }} {{ ch.height }}" class="chart-svg" role="img" aria-label="Columns, one per day; the table below has every value.">
+    {% for t in ch.ticks %}
+    <line x1="{{ ch.left }}" x2="{{ ch.right }}" y1="{{ t.y }}" y2="{{ t.y }}" class="{{ 'axis' if loop.first else 'grid' }}"/>
+    <text x="{{ ch.left - 8 }}" y="{{ t.y + 4 }}" class="tick" text-anchor="end">{{ compact(t.v|round|int) }}</text>
+    {% endfor %}
+    {% for x in ch.xlabels %}<text x="{{ x.x }}" y="{{ ch.height - 4 }}" class="tick" text-anchor="middle">{{ x.d|dm }}</text>{% endfor %}
+    {% for c in ch.cols %}
+    <g class="col" tabindex="0" aria-label="{{ c.day|dm }}: {{ '{:,}'.format(c.total) }}" data-tip="{{ c.day|dm }}|{{ c.total }}{% if c.vals|length > 1 %}{% for k, col, v in c.vals %}|{{ k }}~{{ col }}~{{ v }}{% endfor %}{% endif %}">
+      <rect class="hit" x="{{ c.hx }}" y="0" width="{{ c.hw }}" height="{{ ch.base }}"/>
+      {% for g in c.segs %}
+      {% if g.cap %}<path fill="{{ g.color }}" d="M{{ g.x }},{{ g.y + g.h }} V{{ g.y + [4, g.h]|min }} q0,-4 4,-4 H{{ g.x + g.w - 4 }} q4,0 4,4 V{{ g.y + g.h }} Z"/>
+      {% else %}<rect fill="{{ g.color }}" x="{{ g.x }}" y="{{ g.y }}" width="{{ g.w }}" height="{{ g.h }}"/>{% endif %}
+      {% endfor %}
+    </g>
+    {% endfor %}
+  </svg>
+  {% if series|length > 1 %}
+  <figcaption class="legend">{% for s in series %}<span><i class="key" style="background: {{ s[1] }}"></i>{{ s[0] }}</span>{% endfor %}</figcaption>
+  {% endif %}
+</figure>
+<details class="table-view"><summary class="small">Show as a table</summary>
+  <div class="table-wrap"><table>
+    <thead><tr><th scope="col">Day</th>{% for s in series %}<th scope="col" class="num">{{ s[0] }}</th>{% endfor %}{% if series|length > 1 %}<th scope="col" class="num">Total</th>{% endif %}</tr></thead>
+    <tbody>{% for c in ch.cols %}<tr><th scope="row">{{ c.day|dm }}</th>{% for k, col, v in c.vals %}<td class="num">{{ '{:,}'.format(v) }}</td>{% endfor %}{% if series|length > 1 %}<td class="num">{{ '{:,}'.format(c.total) }}</td>{% endif %}</tr>{% endfor %}</tbody>
+  </table></div>
+</details>
+{% endif %}
+{%- endmacro %}
+
+{% block content %}
+<div class="analytics">
+<header class="an-head">
+  <div>
+    <h1>Analytics</h1>
+    <p class="muted">{{ chosen.label if chosen else 'Every TikTok account together' }}, the last {{ range_label }}. Views and likes are read from TikTok every few minutes for new posts.</p>
+  </div>
+</header>
+
+{% if not accs %}
+<section class="panel">
+  <h2>Nothing to show yet</h2>
+  <p class="muted">Analytics fill in once clips are posted to TikTok and clip mob has read them: views, likes, comments, shares, saves and followers, for every account. Posted clips without a TikTok link can get one on <a href="/clips?tab=posted">Clips, Posted</a>.</p>
+</section>
+{% else %}
+
+<div class="an-filters" role="group" aria-label="Filters">
+  <nav class="seg" aria-label="Period">
+    {% for k, r in ranges.items() %}<a href="?range={{ k }}{% if chosen %}&amp;account={{ chosen.key|urlencode }}{% endif %}" {% if k == range_key %}aria-current="true"{% endif %}>{{ r[0]|capitalize }}</a>{% endfor %}
+  </nav>
+  <nav class="tabs an-tabs" aria-label="Account">
+    <a href="?range={{ range_key }}" {% if not chosen %}aria-current="page"{% endif %}><i class="ph ph-squares-four" aria-hidden="true"></i>All accounts</a>
+    {% for a in accs %}<a href="?range={{ range_key }}&amp;account={{ a.key|urlencode }}" {% if chosen and chosen.key == a.key %}aria-current="page"{% endif %}><i class="key" style="background: {{ a.color }}"></i>{{ a.label }}</a>{% endfor %}
+  </nav>
+</div>
+
+{% set g = summary.gained %}{% set ch = summary.change %}
+<section class="an-top" aria-label="Summary">
+  <div class="tile an-hero">
+    <p class="tile-label"><i class="ph ph-eye" aria-hidden="true"></i>Views gained</p>
+    <p class="hero" title="{{ '{:,}'.format(g.views) }} views">{{ compact(g.views) }}</p>
+    <p class="stat-note">{{ delta(ch.views, 'against the ' ~ range_label ~ ' before') }}{% if ch.views is none %}<span class="muted">Nothing to compare with yet.</span>{% endif %}</p>
+  </div>
+  <div class="an-tiles">
+    {% for m in metrics %}
+    <div class="tile mini"><p class="tile-label">{{ m|capitalize }}</p><p class="stat" title="{{ '{:,}'.format(g[m]) }}">{{ compact(g[m]) }}</p><p class="stat-note small">{{ delta(ch[m]) }}</p></div>
+    {% endfor %}
+    <div class="tile mini"><p class="tile-label">Engagement</p><p class="stat">{{ summary.engagement|pct }}</p><p class="stat-note small muted">Likes, comments, shares and saves per view{% if summary.engagement_prev is not none %} (was {{ summary.engagement_prev|pct }}){% endif %}</p></div>
+    <div class="tile mini"><p class="tile-label">Followers</p><p class="stat">{{ compact(summary.followers) if summary.followers is not none else '-' }}</p><p class="stat-note small">{% if summary.followers_gained is not none %}<span class="delta {{ 'up' if summary.followers_gained >= 0 else 'down' }}">{{ '+' if summary.followers_gained >= 0 }}{{ compact(summary.followers_gained) if summary.followers_gained >= 0 else summary.followers_gained }}</span> <span class="muted">this period</span>{% else %}<span class="muted">Read from the first post</span>{% endif %}</p></div>
+    <div class="tile mini"><p class="tile-label">Posts</p><p class="stat">{{ summary.posts }}</p><p class="stat-note small muted">{{ summary.posts_prev }} the {{ range_label }} before</p></div>
+    <div class="tile mini"><p class="tile-label">Views per post</p><p class="stat">{{ compact(summary.median_per_post) if summary.median_per_post is not none else '-' }}</p><p class="stat-note small muted">Typical (median){% if summary.avg_per_post %}; average {{ compact(summary.avg_per_post) }}{% endif %}</p></div>
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="vpd-h">
+  <div class="strip-head"><h2 id="vpd-h">Views per day</h2><span class="muted small">{{ 'By account' if series|length > 1 else chosen.label if chosen else '' }}</span></div>
+  {{ columns(views_chart, series, 'vpd-h') }}
+</section>
+
+{% if chosen %}
+<section class="panel" aria-labelledby="fol-h">
+  <div class="strip-head"><h2 id="fol-h">Followers</h2><span class="muted small">{% if chosen.followers is not none %}{{ '{:,}'.format(chosen.followers) }} now · {{ compact(chosen.hearts) }} likes in total · {{ chosen.videos }} videos{% endif %}</span></div>
+  {% if followers.empty %}
+  <p class="muted">{% if followers.last is not none %}{{ '{:,}'.format(followers.last) }} followers. A line appears once there are readings on two days.{% else %}Followers are read together with the account's posts.{% endif %}</p>
+  {% else %}
+  <figure class="chart">
+    <svg viewBox="0 0 {{ followers.width }} {{ followers.height }}" class="chart-svg" role="img" aria-label="Followers each day; the table below has every value.">
+      {% for t in followers.ticks %}
+      <line x1="{{ followers.left }}" x2="{{ followers.right }}" y1="{{ t.y }}" y2="{{ t.y }}" class="grid"/>
+      <text x="{{ followers.left - 8 }}" y="{{ t.y + 4 }}" class="tick" text-anchor="end">{{ compact(t.v) }}</text>
+      {% endfor %}
+      {% for x in followers.xlabels %}<text x="{{ x.x }}" y="{{ followers.height - 4 }}" class="tick" text-anchor="middle">{{ x.d|dm }}</text>{% endfor %}
+      <path d="{{ followers.path }}" fill="none" stroke="{{ followers.color }}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="{{ followers.end.x }}" cy="{{ followers.end.y }}" r="4" fill="{{ followers.color }}" class="ring"/>
+      {% for p in followers.pts %}<rect class="hit pt" x="{{ p.x - followers.step / 2 }}" y="0" width="{{ [followers.step, 24]|max }}" height="{{ followers.base }}" tabindex="0" data-tip="{{ p.d|dm }}|{{ p.v }}"/>{% endfor %}
+    </svg>
+    <figcaption class="small muted">The axis starts near the lowest value, so growth shows.</figcaption>
+  </figure>
+  <details class="table-view"><summary class="small">Show as a table</summary>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Day</th><th scope="col" class="num">Followers</th></tr></thead>
+    <tbody>{% for p in followers.pts %}<tr><th scope="row">{{ p.d|dm }}</th><td class="num">{{ '{:,}'.format(p.v) }}</td></tr>{% endfor %}</tbody></table></div>
+  </details>
+  {% endif %}
+</section>
+{% else %}
+<section class="panel" aria-labelledby="acc-h">
+  <h2 id="acc-h">Accounts</h2>
+  <div class="table-wrap"><table class="an-table">
+    <thead><tr><th scope="col">Account</th><th scope="col" class="num">Followers</th><th scope="col">Trend</th><th scope="col" class="num">Gained</th><th scope="col" class="num">Views</th><th scope="col" class="num">Likes</th><th scope="col" class="num">Posts</th><th scope="col" class="num">Per post</th><th scope="col" class="num">Engagement</th></tr></thead>
+    <tbody>
+    {% for r in rows %}{% set s = r.s %}
+    <tr>
+      <th scope="row"><a href="?range={{ range_key }}&amp;account={{ r.acc.key|urlencode }}"><i class="key" style="background: {{ r.acc.color }}"></i>{{ r.acc.label }}</a>{% if r.acc.extra.nickname %} <span class="muted small">{{ r.acc.extra.nickname }}</span>{% endif %}</th>
+      <td class="num">{{ compact(s.followers) if s.followers is not none else '-' }}</td>
+      <td>{% if not r.spark.empty %}<svg viewBox="0 0 {{ r.spark.width }} {{ r.spark.height }}" class="spark" aria-hidden="true"><path d="{{ r.spark.path }}" fill="none" stroke="{{ r.acc.color }}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>{% endif %}</td>
+      <td class="num">{% if s.followers_gained is not none %}{{ '+' if s.followers_gained >= 0 }}{{ '{:,}'.format(s.followers_gained) }}{% else %}-{% endif %}</td>
+      <td class="num">{{ compact(s.gained.views) }} {{ delta(s.change.views) }}</td>
+      <td class="num">{{ compact(s.gained.likes) }}</td>
+      <td class="num">{{ s.posts }}</td>
+      <td class="num">{{ compact(s.median_per_post) if s.median_per_post is not none else '-' }}</td>
+      <td class="num">{{ s.engagement|pct }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="muted small">Trend: followers over the {{ range_label }}. Open an account for its own charts and posts.</p>
+</section>
+{% endif %}
+
+<section class="panel" aria-labelledby="top-h">
+  <div class="strip-head"><h2 id="top-h">Best posts</h2><span class="muted small">{{ posts.count }} posted in the last {{ range_label }}, by views so far</span></div>
+  {% if posts.best %}
+  <div class="table-wrap"><table class="an-table">
+    <thead><tr><th scope="col">Clip</th>{% if not chosen and accs|length > 1 %}<th scope="col">Account</th>{% endif %}<th scope="col" class="num">Views</th><th scope="col" class="num">Likes</th><th scope="col" class="num">Comments</th><th scope="col" class="num">Shares</th><th scope="col" class="num">Saves</th><th scope="col" class="num">Engagement</th><th scope="col" class="num">Length</th></tr></thead>
+    <tbody>
+    {% for p in posts.best %}
+    <tr>
+      <th scope="row" class="clip-cell"><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.hook or p.video_id }}</a><span class="muted small">{{ p.posted|dm if p.posted }}{% if p.video_title %} · {{ p.video_title }}{% endif %}</span></th>
+      {% if not chosen and accs|length > 1 %}<td><i class="key" style="background: {{ p.color }}"></i>{{ p.account }}</td>{% endif %}
+      <td class="num"><b>{{ compact(p.views) }}</b></td><td class="num">{{ compact(p.likes) }}</td><td class="num">{{ compact(p.comments) }}</td><td class="num">{{ compact(p.shares) }}</td><td class="num">{{ compact(p.saves) }}</td><td class="num">{{ p.engagement|pct }}</td><td class="num">{{ '%.0f'|format(p.length) ~ ' s' if p.length else '-' }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="muted">No posts in this period yet.</p>{% endif %}
+  {% if posts.weakest %}
+  <h3 class="an-sub">Weakest</h3>
+  <ul class="weak">
+    {% for p in posts.weakest %}<li><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.hook or p.video_id }}</a> <span class="num">{{ compact(p.views) }} views</span>{% if p.views < 30 %} <span class="warn-text small"><i class="ph ph-warning" aria-hidden="true"></i> may be kept off the For You feed</span>{% endif %}</li>{% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<section class="panel" aria-labelledby="what-h">
+  <div class="strip-head"><h2 id="what-h">What performs</h2><span class="muted small">Typical views per post, posts made in the last {{ range_label }}</span></div>
+  {% set any = parts.length or parts.time or parts.weekday %}
+  {% if not any %}<p class="muted">Needs at least 3 posts in a group to say anything. Come back once more clips are posted.</p>{% else %}
+  <div class="ins-grid">
+    {% for title, rows_ in (('Clip length', parts.length), ('Posting time', parts.time), ('Day of the week', parts.weekday)) if rows_ %}
+    <div class="ins-col"><h3 class="small muted">{{ title }}</h3>{% set top = rows_[0].median or 1 %}
+      <ul class="ins-bars">{% for r in rows_ %}<li title="{{ r.posts }} posts, {{ '{:,}'.format(r.total) }} views in total"><span class="ins-name">{{ r.name }}</span><span class="ins-bar" aria-hidden="true"><span style="width: {{ [(r.median / top * 100)|round|int, 4]|max }}%"></span></span><span class="num small">{{ compact(r.median) }}</span><span class="muted small">{{ r.posts }}</span></li>{% endfor %}</ul>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if parts.source %}
+  <h3 class="an-sub">Source videos</h3>
+  <ul class="ins-bars wide">{% set top = parts.source[0].total or 1 %}{% for r in parts.source %}<li><span class="ins-name">{{ r.name }}</span><span class="ins-bar" aria-hidden="true"><span style="width: {{ [(r.total / top * 100)|round|int, 4]|max }}%"></span></span><span class="num small">{{ compact(r.total) }}</span><span class="muted small">{{ r.posts }}</span></li>{% endfor %}</ul>
+  <p class="muted small">Views of all clips of each video; the last number is how many clips.</p>
+  {% endif %}
+</section>
+{% endif %}
+</div>
+<div class="tip" id="tip" role="tooltip" hidden></div>
+{% endblock %}

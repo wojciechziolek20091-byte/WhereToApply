@@ -208,6 +208,32 @@ MIGRATIONS: list[str] = [
     ALTER TABLE clips ADD COLUMN account TEXT;
     ALTER TABLE clips ADD COLUMN views_48h INTEGER;
     """,
+    # 7: analytics: every TikTok post's numbers over time, and each account's
+    """
+    CREATE TABLE tt_posts (
+        video_id    TEXT PRIMARY KEY,           -- the TikTok post number
+        clip_id     TEXT REFERENCES clips(id) ON DELETE SET NULL,
+        account     TEXT,                       -- clip mob's account name, if known
+        label       TEXT,                       -- what the user calls the account
+        author      TEXT,                       -- the TikTok @username, from the page
+        posted_at   TEXT,
+        views       INTEGER, likes INTEGER, comments INTEGER, shares INTEGER, saves INTEGER,
+        read_at     TEXT
+    );
+    CREATE INDEX tt_posts_clip ON tt_posts(clip_id);
+    CREATE TABLE tt_post_stats (
+        video_id    TEXT NOT NULL,
+        ts          TEXT NOT NULL,
+        views       INTEGER, likes INTEGER, comments INTEGER, shares INTEGER, saves INTEGER,
+        PRIMARY KEY (video_id, ts)
+    );
+    CREATE TABLE tt_account_stats (
+        author      TEXT NOT NULL,
+        ts          TEXT NOT NULL,
+        followers   INTEGER, hearts INTEGER, videos INTEGER,
+        PRIMARY KEY (author, ts)
+    );
+    """,
 ]
 
 

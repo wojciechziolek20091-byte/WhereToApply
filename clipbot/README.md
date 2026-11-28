@@ -246,6 +246,25 @@ is not reachable; that is deliberate.
 - The **Queue** tab shows the order, the expected time and (with several accounts)
   the account of every queued clip.
 
+## Analytics
+
+**Analytics** (in the menu) shows what every TikTok account did, all together and
+each on its own. Everything comes from each post's public TikTok page, read every
+few minutes while a post is new and less often later; every reading is kept, so
+the numbers show growth, not just totals.
+
+- **Period:** the last 7, 30 or 90 days, compared with the period before.
+- **Headline numbers:** views gained, likes, comments, shares, saves, engagement
+  (interactions per view), followers and their growth, posts, views per post.
+- **Views per day**, stacked by account, with a tooltip per day and a table view.
+- **Accounts:** followers, a followers trend line, views, likes, posts, views per
+  post and engagement for each account. Open one for its own charts, followers
+  over time and posts.
+- **Best and weakest posts** with every number per post (posts with almost no
+  views are flagged: TikTok may be keeping them off the For You feed).
+- **What performs:** typical views by clip length, posting time, day of the week,
+  and views per source video.
+
 ## Autoclipper
 
 **Upload → Autoclipper** runs clip mob on its own from one channel. Give it the

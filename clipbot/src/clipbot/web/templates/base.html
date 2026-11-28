@@ -21,6 +21,7 @@
     <a href="/" {% if here == '/' %}aria-current="page"{% endif %}>Home</a>
     <a href="/upload" {% if here == '/upload' %}aria-current="page"{% endif %}>Upload</a>
     <a href="/clips" {% if here.startswith('/clips') %}aria-current="page"{% endif %}>Clips</a>
+    <a href="/analytics" {% if here.startswith('/analytics') %}aria-current="page"{% endif %}>Analytics</a>
     <a href="/videos" {% if here == '/videos' %}aria-current="page"{% endif %}>Videos</a>
     <a href="/settings" {% if here == '/settings' %}aria-current="page"{% endif %}>Settings</a>
     <a href="/health" {% if here == '/health' %}aria-current="page"{% endif %}>Health</a>

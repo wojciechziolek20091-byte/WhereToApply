@@ -192,3 +192,45 @@ document.querySelectorAll("[data-fragment]").forEach((box) => {
   };
   setInterval(refresh, Number(box.dataset.every) || 10000);
 });
+
+// Chart tooltips: one per mark, on hover and keyboard focus. Values come from the
+// mark's data-tip ("label|total|name~colour~value|..."); text set with textContent.
+(() => {
+  const tip = document.getElementById("tip");
+  if (!tip) return;
+  const fmt = new Intl.NumberFormat();
+  const show = (el, x, y) => {
+    const [label, total, ...rows] = el.dataset.tip.split("|");
+    tip.replaceChildren();
+    const v = document.createElement("b");
+    v.textContent = fmt.format(Number(total));
+    const l = document.createElement("span");
+    l.className = "muted";
+    l.textContent = label;
+    tip.append(v, l);
+    rows.forEach((r) => {
+      const [name, colour, val] = r.split("~");
+      const row = document.createElement("div");
+      row.className = "row";
+      const k = document.createElement("span");
+      const key = document.createElement("i");
+      key.style.background = colour;
+      k.append(key, document.createTextNode(name));
+      const n = document.createElement("span");
+      n.textContent = fmt.format(Number(val));
+      row.append(k, n);
+      tip.append(row);
+    });
+    tip.hidden = false;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.min(window.innerWidth - w - 8, Math.max(8, x + 12)) + "px";
+    tip.style.top = Math.max(8, y - h - 12) + "px";
+  };
+  const hide = () => { tip.hidden = true; };
+  document.querySelectorAll("[data-tip]").forEach((el) => {
+    el.addEventListener("pointermove", (e) => show(el, e.clientX, e.clientY));
+    el.addEventListener("pointerleave", hide);
+    el.addEventListener("focus", () => { const r = el.getBoundingClientRect(); show(el, r.left + r.width / 2, r.top); });
+    el.addEventListener("blur", hide);
+  });
+})();

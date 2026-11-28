@@ -13,7 +13,7 @@ import json
 import re
 import sqlite3
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from clipbot import db
@@ -36,21 +36,58 @@ def tiktok_video_id(url: str | None) -> str | None:
     return m.group(1) if m else None
 
 
-def parse_play_count(html: str) -> int | None:
-    """The play count from a TikTok video page, or None if it is not there."""
+METRICS = ("views", "likes", "comments", "shares", "saves")
+
+
+def parse_stats(html: str) -> dict[str, Any] | None:
+    """Everything a TikTok video page tells anyone: the post's views, likes,
+    comments, shares and saves, when it was posted, and its account's username,
+    followers, total likes and number of videos. None if the page has none."""
     m = _DATA.search(html)
     if m:
         try:
             data = json.loads(m.group(1))
             item = data["__DEFAULT_SCOPE__"]["webapp.video-detail"]["itemInfo"]["itemStruct"]
-            return int(item["stats"]["playCount"])
+            st = item.get("statsV2") or item["stats"]
+            author = item.get("author") or {}
+            astats = item.get("authorStats") or {}
+
+            def num(d: dict[str, Any], *keys: str) -> int | None:
+                for k in keys:
+                    v = d.get(k)
+                    if v is not None and str(v).isdigit():
+                        return int(v)
+                return None
+
+            out: dict[str, Any] = {
+                "views": num(st, "playCount"),
+                "likes": num(st, "diggCount"),
+                "comments": num(st, "commentCount"),
+                "shares": num(st, "shareCount"),
+                "saves": num(st, "collectCount"),
+                "author": str(author.get("uniqueId") or "") or None,
+                "followers": num(astats, "followerCount"),
+                "hearts": num(astats, "heartCount", "heart"),
+                "videos": num(astats, "videoCount"),
+            }
+            created = num(item, "createTime")
+            if created:
+                out["posted_at"] = datetime.fromtimestamp(created, UTC)
+            if out["views"] is not None:
+                return out
         except (ValueError, KeyError, TypeError):
             pass
     m = re.search(r'"playCount":(\d+)', html)
-    return int(m.group(1)) if m else None
+    return {"views": int(m.group(1))} if m else None
 
 
-def fetch_views(video_id: str, http: Any = None) -> int | None:
+def parse_play_count(html: str) -> int | None:
+    """The play count from a TikTok video page, or None if it is not there."""
+    st = parse_stats(html)
+    return st["views"] if st else None
+
+
+def fetch_stats(video_id: str, http: Any = None) -> dict[str, Any] | None:
     import httpx
 
     client = http or httpx.Client(timeout=20, follow_redirects=True, headers={"User-Agent": UA})
@@ -60,30 +97,110 @@ def fetch_views(video_id: str, http: Any = None) -> int | None:
     except httpx.HTTPError as e:
         log.warning("views_fetch_failed", video_id=video_id, error=str(e)[:200])
         return None
-    return parse_play_count(r.text)
+    return parse_stats(r.text)
+
+
+def fetch_views(video_id: str, http: Any = None) -> int | None:
+    st = fetch_stats(video_id, http)
+    return st["views"] if st else None
+
+
+def _read(fetch: Any, video_id: str) -> dict[str, Any] | None:
+    """`fetch` may give a number of views (older callers, tests) or every stat."""
+    got = (fetch or fetch_stats)(video_id)
+    if got is None:
+        return None
+    return {"views": int(got)} if isinstance(got, int) else got
 
 
 def clip_ids(row: Any) -> list[str]:
     """TikTok video ids of one clip: one per account it was posted to."""
-    ids = []
+    return [vid for vid, _, _ in clip_posts(row)]
+
+
+def clip_posts(row: Any) -> list[tuple[str, str, str]]:
+    """(TikTok post number, clip mob account, label) of every post of one clip."""
+    keys = row.keys() if hasattr(row, "keys") else []
+    out: list[tuple[str, str, str]] = []
     try:
         for p in json.loads(row["post_urls"] or "[]"):
             vid = tiktok_video_id(p.get("url"))
-            if vid and vid not in ids:
-                ids.append(vid)
+            if vid and vid not in [o[0] for o in out]:
+                out.append((vid, str(p.get("account") or ""), str(p.get("label") or "")))
     except (ValueError, TypeError, AttributeError, IndexError, KeyError):
         pass
     first = tiktok_video_id(row["post_url"])
-    if first and first not in ids:
-        ids.insert(0, first)
-    return ids
+    if first and first not in [o[0] for o in out]:
+        account = (row["account"] if "account" in keys else None) or ""
+        out.insert(0, (first, account, ""))
+    return out
 
 
 def clip_views_now(row: Any, fetch: Any = None) -> int | None:
     """A clip's views summed over every account, or None if none could be read."""
-    counts = [(fetch or fetch_views)(v) for v in clip_ids(row)]
-    known = [c for c in counts if c is not None]
+    counts = [_read(fetch, v) for v in clip_ids(row)]
+    known = [c["views"] for c in counts if c and c.get("views") is not None]
     return sum(known) if known else None
+
+
+def read_clip(conn: sqlite3.Connection, row: Any, now: datetime, fetch: Any = None) -> int | None:
+    """Read every post of one clip, keep each post's numbers (and its account's)
+    for Analytics, and return the clip's views summed over its posts."""
+    total: int | None = None
+    for vid, account, label in clip_posts(row):
+        st = _read(fetch, vid)
+        if not st or st.get("views") is None:
+            continue
+        total = (total or 0) + st["views"]
+        record_post(conn, row["id"], vid, account, label, st, now)
+    return total
+
+
+def record_post(conn: sqlite3.Connection, clip_id: str, video_id: str, account: str, label: str,
+                st: dict[str, Any], now: datetime) -> None:  # fmt: skip
+    """Keep one reading of a post (and of its account, from the same page)."""
+    posted = st.get("posted_at")
+    vals = [st.get(m) for m in METRICS]
+    with db.tx(conn):
+        conn.execute(
+            "INSERT INTO tt_posts(video_id, clip_id, account, label, author, posted_at, views, "
+            "likes, comments, shares, saves, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(video_id) DO UPDATE SET clip_id = COALESCE(excluded.clip_id, clip_id), "
+            "account = COALESCE(NULLIF(excluded.account, ''), account), "
+            "label = COALESCE(NULLIF(excluded.label, ''), label), "
+            "author = COALESCE(excluded.author, author), "
+            "posted_at = COALESCE(posted_at, excluded.posted_at), views = excluded.views, "
+            "likes = COALESCE(excluded.likes, likes), comments = COALESCE(excluded.comments, "
+            "comments), shares = COALESCE(excluded.shares, shares), saves = COALESCE("
+            "excluded.saves, saves), read_at = excluded.read_at",
+            (video_id, clip_id, account or None, label or None, st.get("author"),
+             db.iso(posted) if posted else None, *vals, db.iso(now)),
+        )  # fmt: skip
+        last = conn.execute(
+            "SELECT views, likes, comments, shares, saves FROM tt_post_stats WHERE video_id = ? "
+            "ORDER BY ts DESC LIMIT 1",
+            (video_id,),
+        ).fetchone()
+        if last is None or list(last) != vals:  # unchanged readings add nothing
+            conn.execute(
+                "INSERT OR REPLACE INTO tt_post_stats(video_id, ts, views, likes, comments, "
+                "shares, saves) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (video_id, db.iso(now), *vals),
+            )
+        author = st.get("author")
+        if author and st.get("followers") is not None:
+            acc = [st.get("followers"), st.get("hearts"), st.get("videos")]
+            prev = conn.execute(
+                "SELECT followers, hearts, videos FROM tt_account_stats WHERE author = ? "
+                "ORDER BY ts DESC LIMIT 1",
+                (author,),
+            ).fetchone()
+            if prev is None or list(prev) != acc:
+                conn.execute(
+                    "INSERT OR REPLACE INTO tt_account_stats(author, ts, followers, hearts, "
+                    "videos) VALUES (?, ?, ?, ?, ?)",
+                    (author, db.iso(now), *acc),
+                )
 
 
 def stale_after(age: timedelta) -> timedelta:
@@ -110,7 +227,7 @@ def refresh_views(
     from clipbot import traction
 
     rows = conn.execute(
-        "SELECT id, post_url, post_urls, views_at, views_48h, "
+        "SELECT id, post_url, post_urls, account, views_at, views_48h, "
         "COALESCE(submitted_at, published_at) AS posted FROM clips WHERE state = 'published' "
         "AND post_url LIKE '%tiktok.com/%/video/%' AND published_at >= ? "
         "AND (views_at IS NULL OR views_at < ?)",
@@ -135,7 +252,7 @@ def refresh_views(
     for i, r in enumerate(rows):
         if i:
             time.sleep(pause_s)
-        views = clip_views_now(r, fetch)
+        views = read_clip(conn, r, now, fetch)
         with db.tx(conn):
             conn.execute(
                 "UPDATE clips SET views_at = ?"
@@ -192,7 +309,7 @@ def add_link(conn: sqlite3.Connection, clip_id: str, url: str, now: datetime,
             (first or url, json.dumps(posts) if len(posts) > 1 else None, clip_id),
         )
     row = conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
-    views = clip_views_now(row, fetch)
+    views = read_clip(conn, row, now, fetch)
     if views is not None:
         with db.tx(conn):
             conn.execute(

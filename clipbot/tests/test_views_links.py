@@ -79,7 +79,7 @@ def test_link_form_on_a_posted_clip(config_dir: Path, monkeypatch) -> None:
     from tests.test_web import client, token
 
     c = client(config_dir)
-    monkeypatch.setattr(stats, "fetch_views", lambda vid, http=None: 42)
+    monkeypatch.setattr(stats, "fetch_stats", lambda vid, http=None: {"views": 42})
     from clipbot.config import load_config
     from clipbot.models import DataPaths
 

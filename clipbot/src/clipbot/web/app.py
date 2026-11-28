@@ -98,6 +98,9 @@ def create_app(
         csrf=csrf, tabs=st.CLIP_TABS, privacy_levels=PRIVACY_LEVELS, compact=stats_mod.compact
     )
     templates.env.filters["mmss"] = lambda s: f"{int(s // 60):02d}:{s % 60:04.1f}"
+    templates.env.filters["dm"] = lambda d: f"{d.day} {d.strftime('%b')}"  # 28 Nov (any OS)
+    templates.env.filters["pct"] = lambda x: "-" if x is None else (
+        f"{x * 100:.1f}%" if abs(x) < 0.1 else f"{x * 100:.0f}%")  # fmt: skip
 
     app = FastAPI(title="clip mob", docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
@@ -301,6 +304,71 @@ def create_app(
             -(-cfg.settings.autoclip.clips_per_day // len(turns)) if turns else None
         )
         return view
+
+    @app.get("/analytics", response_class=HTMLResponse, dependencies=deps)
+    def analytics_page(request: Request, range: str = "30", account: str = "") -> Any:
+        """Analytics from every TikTok account, and each account on its own."""
+        from clipbot import analytics as an
+
+        cfg = config()
+        if not is_configured(cfg):
+            return RedirectResponse("/setup", status_code=303)
+        key = range if range in an.RANGES else "30"
+        label, n_days = an.RANGES[key]
+        now = clock()
+        tz = cfg.settings.tz
+        until = datetime.combine(
+            now.astimezone(tz).date() + timedelta(days=1), datetime.min.time(), tz
+        )
+        since = until - timedelta(days=n_days)
+        labels = {a.name: a.label for a in tiktok_accounts(cfg)}
+        with database(cfg) as (conn, _):
+            accs = an.accounts(conn, labels)
+            chosen = next((a for a in accs if a.key == account), None)
+            scope = chosen.key if chosen else None
+            summary = an.summary(conn, scope, since, until, accs)
+            shown = [chosen] if chosen else accs
+            series = [
+                (a.label, a.color, an.daily(an.increments(conn, a.key), since, until, tz))
+                for a in shown
+            ]
+            rows = []
+            if not chosen:
+                for a in accs:
+                    s_ = an.summary(conn, a.key, since, until, accs)
+                    spark = an.line(
+                        an.followers_series(conn, a.key, since, until, tz),
+                        a.color,
+                        120,
+                        28,
+                        spark=True,
+                    )
+                    rows.append({"acc": a, "s": s_, "spark": spark})
+            followers = (
+                an.line(an.followers_series(conn, chosen.key, since, until, tz), chosen.color)
+                if chosen
+                else None
+            )
+            return page(
+                request,
+                "analytics.html",
+                cfg,
+                ranges=an.RANGES,
+                range_key=key,
+                range_label=label,
+                accs=accs,
+                chosen=chosen,
+                summary=summary,
+                views_chart=an.columns(series),
+                series=series,
+                rows=rows,
+                followers=followers,
+                posts=an.post_table(conn, scope, since, until, accs),
+                parts=an.breakdowns(conn, scope, since, until, tz),
+                since=since,
+                until=until,
+                metrics=("likes", "comments", "shares", "saves"),
+            )
 
     @app.get("/autoclip/panel", response_class=HTMLResponse, dependencies=deps)
     def autoclip_panel(request: Request) -> HTMLResponse:
