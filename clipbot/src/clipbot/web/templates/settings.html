@@ -9,7 +9,7 @@
     <li><span><b>AI</b><br><span class="muted small">{% if accounts.ai_source == 'shared' %}Provided with this copy of clip mob{% elif accounts.ai %}Connected with your own key{% else %}Not connected{% endif %}</span></span><a class="btn" href="/setup/ai?from=settings">{% if accounts.ai_source == 'shared' %}Use My Own Key{% elif accounts.ai %}Change{% else %}Connect{% endif %}</a></li>
     <li><span><b>YouTube</b><br><span class="muted small">{{ 'Connected' if accounts.youtube else 'Not connected' }}</span></span><a class="btn" href="/setup/youtube?from=settings">{{ 'Change' if accounts.youtube else 'Connect' }}</a></li>
     {% if accounts.tiktok_method == 'autotok' and accounts.tiktok_accounts %}
-    <li class="tt-head"><span><b>TikTok</b><br><span class="muted small">{% if accounts.tiktok_accounts|length == 1 %}Clips post to this account{% else %}Every clip posts to all {{ accounts.tiktok_accounts|length }} accounts{% endif %}</span></span>
+    <li class="tt-head"><span><b>TikTok</b><br><span class="muted small">{% if accounts.tiktok_accounts|length == 1 %}Clips post to this account{% elif accounts.accounts_mode == 'spread' %}Each clip posts to one of your {{ accounts.tiktok_accounts|length }} accounts; they take turns{% else %}Every clip posts to all {{ accounts.tiktok_accounts|length }} accounts{% endif %}</span></span>
       <a class="btn primary" href="/setup/tiktok?from=settings&amp;add=1"><i class="ph ph-plus" aria-hidden="true"></i>Add Account</a></li>
     {% for a in accounts.tiktok_accounts %}
     <li class="tt-account"><span><i class="ph ph-tiktok-logo" aria-hidden="true"></i> <b>{{ a.label }}</b><br><span class="small {{ 'bad-text' if a.problem else 'muted' }}">{{ a.problem or 'Connected' }}</span></span>
@@ -18,6 +18,19 @@
         <form method="post" action="/setup/tiktok/disconnect" data-confirm="Remove {{ a.label }}? {{ 'Clips keep posting to the other accounts.' if accounts.tiktok_accounts|length > 1 else 'Clips will be made but not posted.' }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="account" value="{{ a.name }}"><button class="btn" data-busy="Removing…">Remove</button></form>
       </span></li>
     {% endfor %}
+    {% if accounts.tiktok_accounts|length > 1 %}
+    <li class="tt-account tt-mode">
+      <form method="post" action="/setup/tiktok/mode" class="mode-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <fieldset>
+          <legend class="small"><b>How clips use your accounts</b></legend>
+          <label class="frame-choice"><input type="radio" name="mode" value="spread" {{ 'checked' if accounts.accounts_mode == 'spread' }}><span><b>One account per clip</b> <span class="tag">Recommended</span><span class="muted small">The accounts take turns, each at its own pace, so you post more different clips. Copies of one clip on accounts you run compete with each other, and TikTok can ban linked accounts together.</span></span></label>
+          <label class="frame-choice"><input type="radio" name="mode" value="mirror" {{ 'checked' if accounts.accounts_mode == 'mirror' }}><span><b>Every clip to every account</b><span class="muted small">The same video on all accounts at once.</span></span></label>
+        </fieldset>
+        <button class="btn" data-busy="Saving…">Save</button>
+      </form>
+    </li>
+    {% endif %}
     {% else %}
     <li><span><b>TikTok</b><br><span class="muted small">{{ 'Connected through ' ~ accounts.tiktok if accounts.tiktok else 'Not connected: clips are made but not posted' }}</span></span>
       <span class="row-actions"><a class="btn" href="/setup/tiktok?from=settings">{{ 'Change' if accounts.tiktok else 'Connect' }}</a></span></li>

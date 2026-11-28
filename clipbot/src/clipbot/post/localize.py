@@ -240,14 +240,20 @@ Then write:
 - hook: on screen during the first seconds, at most 9 words. A concrete detail from the \
 clip (a person, a number, an object, a place) that creates tension: a contrast, a risk, a \
 strange fact, a moment just before something happens.
-- title: the first line of the caption, at most 110 characters. Opens the open_question \
-without answering it: an unfinished sentence ending in "…", a direct challenge to the \
-viewer, or a contrast with real stakes. It must name something specific from the clip.
-- text: one or two short sentences adding a second concrete detail and ending on a \
-question or "…".
+- title: the first line of the caption, at most 110 characters. People also find \
+TikToks through search, so it names {author} and the topic in the words someone would \
+type into search (a person, a place, a thing), then opens the open_question without \
+answering it: an unfinished sentence ending in "…", a direct challenge, or a contrast \
+with real stakes.
+- text: one or two short sentences adding a second concrete detail, ending on a question \
+viewers will disagree about, so they answer in the comments (was {author} right? would \
+you have done it?).
 - The hook shows the setup, never the outcome. Neither hook, title nor text may contain \
 the answer or hint at it: no explanation, no reveal, no quote of the punchline.
-- hashtags: 4 or 5, lower case, no "#", no spaces, at least 3 about the clip's topic.
+- hashtags: 2 or 3, lower case, no "#", no spaces, each specific: the person or show, \
+and the topic. Never generic tags such as fyp, foryou, viral or trending.
+- Never ask for likes, follows, shares or gifts, and never promise a "part 2": TikTok \
+keeps content that asks for likes or follows off the For You feed.
 
 Rules:
 - Only use what is said in the clip or in the video. Do not invent facts, numbers or \

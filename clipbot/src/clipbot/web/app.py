@@ -31,6 +31,7 @@ from pydantic import ValidationError
 from clipbot import accounts as acc
 from clipbot import db
 from clipbot import stats as stats_mod
+from clipbot import traction as traction_mod
 from clipbot.config import (
     CAPTION_LANGUAGES,
     MAX_CLIPS,
@@ -224,6 +225,11 @@ def create_app(
                 next_why=why,
                 greeting=greeting(now.astimezone(cfg.settings.tz)),
                 stats=stats_mod.home_stats(conn, now, cfg.settings.tz),
+                traction=traction_mod.insights(
+                    conn, cfg.settings.tz, {a.name: a.label for a in tiktok_accounts(cfg)}
+                ),
+                low_reach=traction_mod.low_reach_accounts(conn),
+                account_labels={a.name: a.label for a in tiktok_accounts(cfg)},
                 compact=stats_mod.compact,
                 ready_count=counts.get("qa_passed", 0) + counts.get("scheduled", 0),
                 review=st.clip_views(conn, ("awaiting_approval",), 6),
@@ -284,7 +290,11 @@ def create_app(
             if tab == "ready" and not vrow:  # the Queue tab: order and times, not cards
                 pause = db.get_pause(conn, clock())
                 queue = st.posting_queue(
-                    conn, cfg.settings, clock(), pause.until if pause.paused else None
+                    conn,
+                    cfg.settings,
+                    clock(),
+                    pause.until if pause.paused else None,
+                    accounts=turn_accounts(cfg),
                 )
             return page(
                 request,
@@ -964,6 +974,20 @@ def create_app(
             status_code=303,
         )
 
+    @app.post("/setup/tiktok/mode", dependencies=post_deps)
+    async def tiktok_mode(request: Request) -> RedirectResponse:
+        """How clips use several TikTok accounts: spread (each clip to one account,
+        taking turns) or mirror (every clip to every account)."""
+        form = await request.form()
+        mode = "mirror" if form.get("mode") == "mirror" else "spread"
+        set_publish_option(config_dir, "accounts_mode", mode)
+        return back(
+            "/settings",
+            "Each clip now goes to one account; the accounts take turns."
+            if mode == "spread"
+            else "Every clip now goes to every account.",
+        )
+
     @app.post("/setup/tiktok/disconnect", dependencies=post_deps)
     async def tiktok_disconnect(request: Request) -> RedirectResponse:
         from clipbot.post import autotok_poster as at
@@ -1044,15 +1068,29 @@ def tiktok_accounts(cfg: AppConfig) -> list[Any]:
     return accounts(autotok_home(DataPaths(cfg.settings.data_dir).root))
 
 
+def turn_accounts(cfg: AppConfig) -> list[tuple[str, str]]:
+    """(name, label) of the TikTok accounts that take turns posting ("spread"
+    with two or more connected), else empty: every post shares one pace."""
+    if cfg.settings.dry_run or cfg.settings.publish.accounts_mode != "spread":
+        return []
+    found = [(a.name, a.label) for a in tiktok_accounts(cfg) if not a.problem]
+    return found if len(found) > 1 else []
+
+
 def set_poster(config_dir: Path, poster: str) -> None:
     """Switch how clipbot posts, keeping settings.yaml comments."""
+    set_publish_option(config_dir, "poster", poster)
+
+
+def set_publish_option(config_dir: Path, key: str, value: str) -> None:
+    """Set one `publish:` setting, keeping settings.yaml comments."""
     from ruamel.yaml import YAML
 
     y = YAML()
     y.preserve_quotes = True
     path = config_dir / "settings.yaml"
     doc = y.load(path.read_text(encoding="utf-8")) or {}
-    doc.setdefault("publish", {})["poster"] = poster
+    doc.setdefault("publish", {})[key] = value
     buf = io.StringIO()
     y.dump(doc, buf)
     tmp = path.with_suffix(".yaml.tmp")
@@ -1109,6 +1147,7 @@ def account_status(cfg: AppConfig) -> dict[str, Any]:
         "tiktok": tiktok_label(cfg),
         "tiktok_method": cfg.settings.publish.poster,
         "tiktok_accounts": tiktok_accounts(cfg),
+        "accounts_mode": cfg.settings.publish.accounts_mode,
         "notify": bool(val(s.notify_url)),
         "channels": sum(1 for c in cfg.sources if c.enabled),
         "ready": is_configured(cfg),

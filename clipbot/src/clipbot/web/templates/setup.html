@@ -109,7 +109,7 @@
   <p class="muted small">This page updates by itself. Come back here when you have logged in.</p>
   {% else %}
   {% if adding %}
-  <p class="lead">Log in to one more TikTok account. Every clip then posts to all your accounts at the same time.</p>
+  <p class="lead">Log in to one more TikTok account. {% if accounts.accounts_mode == 'mirror' %}Every clip then posts to all your accounts at the same time.{% else %}Your accounts then take turns: each clip goes to one of them, so you can post more different clips.{% endif %}</p>
   {% if accounts.tiktok_accounts %}<p class="have">Connected now: {{ accounts.tiktok_accounts|map(attribute='label')|join(', ') }}.</p>{% endif %}
   {% else %}
   <p class="lead">clip mob posts your clips with your own TikTok login. It is free.</p>

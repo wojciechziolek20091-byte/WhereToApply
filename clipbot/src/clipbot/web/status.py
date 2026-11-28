@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -108,32 +109,44 @@ def next_post_time(conn: sqlite3.Connection, s: Settings, now: datetime) -> tupl
 
 
 def posting_queue(
-    conn: sqlite3.Connection, s: Settings, now: datetime, paused_until: datetime | None = None
+    conn: sqlite3.Connection,
+    s: Settings,
+    now: datetime,
+    paused_until: datetime | None = None,
+    accounts: Sequence[tuple[str, str]] = (),
 ) -> list[dict[str, Any]]:
     """Every clip that will post, in the order the bot posts them, each with an
-    estimated time and what it waits for, from the same rules the bot uses
-    (posting.py): Send now first, then Deploy all, then approved clips, then
-    (unless every post needs approval) ready clips by score; windows take more
-    clips at once while the queue is long. `paused_until`: times start then."""
-    from clipbot import posting
+    estimated time, what it waits for and (with several accounts taking turns)
+    which account it goes to, from the same rules the bot uses (scheduler.py,
+    posting.py). `accounts`: (name, label) of the accounts that take turns; empty
+    when every post shares one pace. `paused_until`: times start then."""
+    import math
 
-    posts = [
-        db.parse_iso(r[0])
-        for r in conn.execute(
-            f"SELECT submitted_at FROM clips WHERE state IN {POSTED} AND submitted_at IS NOT NULL "
-            "ORDER BY submitted_at"
-        )
-    ]
+    from clipbot import posting
+    from clipbot.scheduler import ordered_queue
+
+    def times(account: str | None) -> list[datetime]:
+        extra, args = ("", ()) if account is None else (
+            " AND (account = ? OR account IS NULL)", (account,))  # fmt: skip
+        return [
+            db.parse_iso(r[0])
+            for r in conn.execute(
+                f"SELECT submitted_at FROM clips WHERE state IN {POSTED} AND submitted_at IS NOT "
+                f"NULL{extra} ORDER BY submitted_at",
+                args,
+            )
+        ]
+
+    names = [a for a, _ in accounts]
+    labels = dict(accounts)
+    posts: dict[str | None, list[datetime]] = (
+        {a: times(a) for a in names} if names else {None: times(None)}
+    )
     base = "SELECT c.*, v.title AS video_title FROM clips c JOIN videos v ON v.id = c.video_id "
     rows = conn.execute(base + "WHERE c.state = 'publishing'").fetchall()
-    rows += conn.execute(
-        base + "WHERE c.state = 'scheduled' "
-        "ORDER BY c.post_now DESC, c.deploy_at IS NULL, c.deploy_at, c.score DESC"
-    ).fetchall()
+    # Times are worked out from now, so clips waiting for a retry are included.
+    rows += ordered_queue(conn, s, now, include_held=True, include_waiting=True)
     hold = s.review_mode == "hold"
-    rows += conn.execute(
-        base + "WHERE c.state = 'qa_passed' ORDER BY c.score DESC, c.created_at"
-    ).fetchall()
     queued = sum(
         1 for r in rows if r["state"] == "scheduled" or (r["state"] == "qa_passed" and not hold)
     )
@@ -154,6 +167,7 @@ def posting_queue(
             "has_video": bool(r["render_path"]) and Path(r["render_path"]).is_file(),
             "eta": None,
             "why": "",
+            "account": labels.get(r["account"] or "", "") if r["state"] == "publishing" else "",
         }
         out.append(item)
         if r["state"] == "publishing":
@@ -165,16 +179,28 @@ def posting_queue(
         start = t
         if r["next_attempt_at"] and db.parse_iso(r["next_attempt_at"]) > start:
             start = db.parse_iso(r["next_attempt_at"])
-        x, why = posting.earliest(s, start, posts, max(queued, 1), kind)
+        share = max(1, math.ceil(max(queued, 1) / max(len(names), 1)))
+        best: tuple[datetime, str, str | None] | None = None
+        order = sorted(posts, key=lambda a: posts[a][-1] if posts[a] else datetime.min.replace(
+            tzinfo=now.tzinfo))  # fmt: skip
+        for a in order:
+            x, why = posting.earliest(s, start, posts[a], share, kind)
+            if x is not None and (best is None or x < best[0]):
+                best = (x, why, a)
+        if best is None:
+            item["why"] = "no posting windows set"
+            continue
+        x, why, a = best
         if paused_until and x == t:
             why = "after the pause"
         elif kind == "now" and x == t:
             why = "sent now"
         item["eta"], item["why"] = x, why
-        if x is not None:
-            posts.append(x)
-            t = x
-            queued -= 1
+        item["account"] = labels.get(a or "", "")
+        posts[a].append(x)
+        posts[a].sort()
+        t = x
+        queued -= 1
     return out
 
 
@@ -262,6 +288,7 @@ class ClipView:
     deployed: bool = False
     post_now: bool = False
     posts: tuple[tuple[str, str], ...] = ()  # (account label, url) when on several
+    views_48h: int | None = None  # views two days after posting
 
     @property
     def length(self) -> float:
@@ -309,6 +336,7 @@ def clip_views(
                 deployed=bool(r["deploy_at"]),
                 post_now=bool(r["post_now"]),
                 posts=_posts(r["post_urls"]),
+                views_48h=r["views_48h"],
             )
         )
     return out

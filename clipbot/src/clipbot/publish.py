@@ -216,8 +216,9 @@ class Publisher:
 
     # ------------------------------------------------------------------ start
 
-    def start(self, clip_id: str) -> str:
-        """Submit one clip. Returns the clip's new state."""
+    def start(self, clip_id: str, account: str | None = None) -> str:
+        """Submit one clip. `account`: post it to that TikTok account only (the
+        accounts take turns); None posts the usual way. Returns the new state."""
         c = self._clip(clip_id)
         if c["state"] not in ("qa_passed", "scheduled"):
             raise db.StateConflict(f"clip {clip_id} is {c['state']}")
@@ -254,15 +255,22 @@ class Publisher:
                 submitted_at=db.iso(self.now()),
                 attempts=attempt,
                 next_attempt_at=None,
+                account=account if account and hasattr(self.poster, "submit_to") else None,
             )
         return self._submit(clip_id, request_id)
 
     def _submit(self, clip_id: str, request_id: str) -> str:
         c = self._clip(clip_id)
         try:
-            res = self.poster.submit(
-                Path(c["render_path"]), c["post_text"], self.privacy(), request_id
-            )
+            target = c["account"]
+            if target and hasattr(self.poster, "submit_to"):
+                res = self.poster.submit_to(
+                    target, Path(c["render_path"]), c["post_text"], self.privacy(), request_id
+                )
+            else:
+                res = self.poster.submit(
+                    Path(c["render_path"]), c["post_text"], self.privacy(), request_id
+                )
         except PosterError as e:
             if e.code == "network_error":
                 return "publishing"  # unknown outcome: the next poll decides
@@ -369,6 +377,12 @@ class Publisher:
                 now=self.now(),
                 post_url=st.post_url or tiktok_url(st.post_id),
                 post_urls=json.dumps(posts, ensure_ascii=False) if len(posts) > 1 else None,
+                # Where it really went (a signed-out account hands its turn on).
+                **(
+                    {"account": posts[0]["account"]}
+                    if len(posts) == 1 and posts[0]["account"]
+                    else {}
+                ),
                 published_at=db.iso(self.now()),
             )
             db.kv_set(self.conn, "consecutive_failures", "0")

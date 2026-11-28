@@ -86,6 +86,16 @@ def clip_views_now(row: Any, fetch: Any = None) -> int | None:
     return sum(known) if known else None
 
 
+def stale_after(age: timedelta) -> timedelta:
+    """How old a clip's view reading may get: often while it is new (posts collect
+    almost all their reach in the first ten days), rarely after."""
+    if age < timedelta(days=3):
+        return STALE_AFTER
+    if age < timedelta(days=10):
+        return timedelta(hours=12)
+    return timedelta(hours=48)
+
+
 def refresh_views(
     conn: sqlite3.Connection,
     now: datetime,
@@ -93,13 +103,32 @@ def refresh_views(
     fetch: Any = fetch_views,
     pause_s: float = 2.0,
 ) -> int:
-    """Read the views of up to `limit` posted clips whose reading is oldest."""
+    """Read the views of up to `limit` posted clips whose reading is most overdue.
+    Clips due for their two-day reading go first."""
+    from clipbot import traction
+
     rows = conn.execute(
-        "SELECT id, post_url, post_urls FROM clips WHERE state = 'published' AND post_url LIKE "
-        "'%tiktok.com/%/video/%' AND published_at >= ? AND (views_at IS NULL OR views_at < ?) "
-        "ORDER BY views_at IS NOT NULL, views_at LIMIT ?",
-        (db.iso(now - TRACK_FOR), db.iso(now - STALE_AFTER), limit),
+        "SELECT id, post_url, post_urls, views_at, views_48h, "
+        "COALESCE(submitted_at, published_at) AS posted FROM clips WHERE state = 'published' "
+        "AND post_url LIKE '%tiktok.com/%/video/%' AND published_at >= ? "
+        "AND (views_at IS NULL OR views_at < ?)",
+        (db.iso(now - TRACK_FOR), db.iso(now - STALE_AFTER)),
     ).fetchall()
+
+    def due(r: Any) -> bool:
+        if r["views_at"] is None:
+            return True
+        age = now - db.parse_iso(r["posted"]) if r["posted"] else timedelta(0)
+        if r["views_48h"] is None and age >= timedelta(hours=48):
+            return True
+        return now - db.parse_iso(r["views_at"]) >= stale_after(age)
+
+    def urgency(r: Any) -> tuple[int, str]:
+        age = now - db.parse_iso(r["posted"]) if r["posted"] else timedelta(0)
+        two_day = r["views_48h"] is None and age >= timedelta(hours=48)
+        return (0 if two_day else 1 if r["views_at"] is None else 2, r["views_at"] or "")
+
+    rows = sorted((r for r in rows if due(r)), key=urgency)[:limit]
     done = 0
     for i, r in enumerate(rows):
         if i:
@@ -117,6 +146,7 @@ def refresh_views(
                     "INSERT INTO clip_views(clip_id, ts, views) VALUES (?, ?, ?)",
                     (r["id"], db.iso(now), views),
                 )
+                traction.record_two_day_views(conn, r["id"], views, now)
                 done += 1
     return done
 
@@ -166,6 +196,9 @@ def add_link(conn: sqlite3.Connection, clip_id: str, url: str, now: datetime,
                 "INSERT INTO clip_views(clip_id, ts, views) VALUES (?, ?, ?)",
                 (clip_id, db.iso(now), views),
             )
+            from clipbot import traction
+
+            traction.record_two_day_views(conn, clip_id, views, now)
     return views
 
 

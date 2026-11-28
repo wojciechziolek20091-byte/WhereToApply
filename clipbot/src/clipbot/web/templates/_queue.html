@@ -27,7 +27,7 @@
       <a class="q-thumb" href="/clips?video={{ q.video_id }}#clip-{{ q.id }}" tabindex="-1" aria-hidden="true">{% if q.has_video %}<img src="/clips/{{ q.id }}/poster" alt="" width="54" height="96" loading="lazy" decoding="async">{% endif %}</a>
       <div class="q-text">
         <a class="q-hook" href="/clips?video={{ q.video_id }}#clip-{{ q.id }}">{{ q.hook }}</a>
-        <p class="muted small clamp">{{ q.video_title }}, {{ '%.0f'|format(q.length) }}&nbsp;s{% if q.kind == 'now' %} <span class="tag st-scheduled">Sending now</span>{% elif q.deployed %} <span class="tag st-scheduled">Deployed</span>{% elif q.state == 'scheduled' %} <span class="tag">Approved</span>{% endif %}</p>
+        <p class="muted small clamp">{{ q.video_title }}, {{ '%.0f'|format(q.length) }}&nbsp;s{% if q.kind == 'now' %} <span class="tag st-scheduled">Sending now</span>{% elif q.deployed %} <span class="tag st-scheduled">Deployed</span>{% elif q.state == 'scheduled' %} <span class="tag">Approved</span>{% endif %}{% if q.account %} <span class="tag"><i class="ph ph-tiktok-logo" aria-hidden="true"></i> {{ q.account }}</span>{% endif %}</p>
       </div>
       <div class="q-when">
         {% if q.state == 'publishing' %}

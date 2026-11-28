@@ -17,6 +17,9 @@
     </div>
     <h3 id="h-{{ c.id }}" class="clip-hook">{{ c.hook }}</h3>
     <p class="muted small clamp">{{ c.video_title }}, {{ c.start|mmss }}-{{ c.end|mmss }}{% if c.posts %} · posted to {{ c.posts|length }} accounts{% endif %}</p>
+    {% if c.views_48h is not none and c.views_48h < 30 %}
+    <p class="small warn-text"><i class="ph ph-warning" aria-hidden="true"></i> {{ c.views_48h }} views in two days: TikTok may be keeping this post off the For You feed. Check its analytics in TikTok Studio for an ineligibility notice.</p>
+    {% endif %}
     {% if c.caption %}
     <p class="caption-preview">{{ c.caption }}</p>
     {% endif %}

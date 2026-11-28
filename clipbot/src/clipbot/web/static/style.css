@@ -558,3 +558,20 @@ body.wide #practice-note { display: none; }
   .accounts li.tt-account, .accounts li.tt-head { flex-wrap: wrap; }
   .accounts li.tt-account .row-actions { width: 100%; }
 }
+.accounts li.tt-mode { display: block; }
+.mode-form fieldset { border: 0; padding: 0; margin: 0 0 10px; display: grid; gap: 8px; }
+.mode-form legend { margin-bottom: 6px; }
+
+/* What travels: the account's own numbers */
+.insights { display: grid; gap: 12px; }
+.insights .strip-head { margin: 0; }
+.meter { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.meter span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.ins-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; }
+.ins-col h3 { margin: 0 0 8px; font-weight: 500; }
+.ins-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ins-bars li { display: grid; grid-template-columns: 7.5em 1fr auto 2em; align-items: center; gap: 8px; min-width: 0; }
+.ins-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .9rem; }
+.ins-bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.ins-bar span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.ins-bars .muted { text-align: right; }

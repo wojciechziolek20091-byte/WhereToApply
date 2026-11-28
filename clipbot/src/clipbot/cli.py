@@ -57,13 +57,19 @@ def enter_home(app_dir: Path | None = None) -> Path | None:
 
 
 def _drop_daily_limit(home: Path) -> None:
-    """Once per install (0.2.10): the daily limit is gone by default, so clear the
-    limit older versions saved (3 unless changed). A limit set again later stays."""
+    """One-time changes to the settings a user already has, each applied once per
+    install, so a value set again later stays:
+    - 0.2.10: no daily limit (older versions saved 3).
+    - 0.3.0: 3 hashtags instead of the old default of 5."""
     import contextlib
 
-    marker = home / "config" / ".daily-limit-removed"
     path = home / "config" / "settings.yaml"
-    if marker.exists() or not path.is_file():
+    steps = [
+        (home / "config" / ".daily-limit-removed", ("publish", "posts_per_day"), None, None),
+        (home / "config" / ".hashtags-3", ("post", "max_hashtags"), 5, 3),
+    ]
+    todo = [st for st in steps if not st[0].exists()]
+    if not todo or not path.is_file():
         return
     with contextlib.suppress(Exception):  # never block starting over this
         from ruamel.yaml import YAML
@@ -71,14 +77,21 @@ def _drop_daily_limit(home: Path) -> None:
         y = YAML()
         y.preserve_quotes = True
         doc = y.load(path.read_text(encoding="utf-8")) or {}
-        pub = doc.get("publish") or {}
-        if pub.get("posts_per_day") is not None:
-            pub["posts_per_day"] = None
+        changed = False
+        for _, (section, key), old, new in todo:
+            node = doc.get(section) or {}
+            have = node.get(key)
+            # None as `old` means "any value": the daily limit goes whatever it was.
+            if key in node and have != new and (old is None or have == old):
+                node[key] = new
+                changed = True
+        if changed:
             tmp = path.with_suffix(".yaml.tmp")
             with tmp.open("w", encoding="utf-8") as f:
                 y.dump(doc, f)
             os.replace(tmp, path)
-        marker.write_text("1", encoding="utf-8")
+        for marker, *_ in todo:
+            marker.write_text("1", encoding="utf-8")
 
 
 def _previous_install(app_dir: Path) -> Path | None:

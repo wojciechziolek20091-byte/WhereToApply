@@ -156,7 +156,7 @@ def test_settings_add_and_remove_accounts(config_dir: Path, monkeypatch) -> None
     c.post("/setup/tiktok/login", data={"csrf": csrf, "account": "clipbot", "from": "settings"})
     assert started[-1]["account"] == "clipbot"
     add(home, "clipbot-2", "@second")
-    assert "all 2 accounts" in c.get("/settings").text
+    assert "one of your 2 accounts; they take turns" in c.get("/settings").text
     r = c.post("/setup/tiktok/disconnect", data={"csrf": csrf, "account": "clipbot-2"},
                follow_redirects=True)  # fmt: skip
     assert "keep posting to the other account" in r.text

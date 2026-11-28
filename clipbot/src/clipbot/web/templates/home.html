@@ -58,6 +58,34 @@
     </a>
   </section>
 
+  {% if low_reach %}
+  <p class="notice bad" role="alert"><b>Posts are not reaching anyone.</b> The last few posts on {% for a, n in low_reach.items() %}{{ account_labels.get(a, '') or 'your account' }}{{ ', ' if not loop.last }}{% endfor %} got almost no views in two days, so TikTok may be keeping them off the For You feed. Check each post's analytics and your inbox in TikTok Studio for an ineligibility notice, then appeal or re-edit.</p>
+  {% endif %}
+
+  <section class="panel insights" aria-labelledby="ins-h">
+    <div class="strip-head"><h2 id="ins-h">What travels on your account</h2><span class="muted small">Views two days after posting</span></div>
+    {% if not traction.measured %}
+    <p class="muted">Once posted clips are two days old, their views show up here. After {{ traction.needed }} clips, clip mob learns which lengths do best on your account and posts those first.</p>
+    {% elif not traction.ready %}
+    <p><b class="num">{{ traction.measured }}</b> of {{ traction.needed }} clips measured so far, typically <b class="num">{{ compact(traction.median) }}</b> views in two days. With {{ traction.needed }}, clip mob starts favouring what works on your account.</p>
+    <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="{{ traction.needed }}" aria-valuenow="{{ traction.measured }}" aria-label="Clips measured"><span style="width: {{ (traction.measured / traction.needed * 100)|round|int }}%"></span></div>
+    {% else %}
+    <p>Across <b class="num">{{ traction.measured }}</b> clips, typically <b class="num">{{ compact(traction.median) }}</b> views in two days. Your best fifth averaged <b class="num">{{ traction.best_fifth.length }}&nbsp;s</b> ({{ compact(traction.best_fifth.median) }} views), the worst fifth <b class="num">{{ traction.worst_fifth.length }}&nbsp;s</b> ({{ compact(traction.worst_fifth.median) }}).</p>
+    <div class="ins-grid">
+      {% for title, rows in (('Length', traction.by_length), ('Posting time', traction.by_hour[:4]), ('Account', traction.by_account or [])) if rows %}
+      <div class="ins-col">
+        <h3 class="small muted">{{ title }}</h3>
+        {% set top = rows[0].median or 1 %}
+        <ul class="ins-bars">
+          {% for g in rows %}<li><span class="ins-name">{{ g.name }}</span><span class="ins-bar" aria-hidden="true"><span style="width: {{ [(g.median / top * 100)|round|int, 4]|max }}%"></span></span><span class="num small">{{ compact(g.median) }}</span><span class="muted small">{{ g.clips }}</span></li>{% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="muted small">Clips of lengths that do well here now post first. {% if traction.low_reach %}{{ traction.low_reach }} clip{{ '' if traction.low_reach == 1 else 's' }} got almost no views, which usually means TikTok kept {{ 'it' if traction.low_reach == 1 else 'them' }} off the For You feed.{% endif %}</p>
+    {% endif %}
+  </section>
+
   {% if review %}
   <section aria-labelledby="review-h">
     <div class="strip-head"><h2 id="review-h">Waiting for your approval</h2><a href="/clips?tab=review">Review all</a></div>

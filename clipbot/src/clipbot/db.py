@@ -203,6 +203,11 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE clips ADD COLUMN post_urls TEXT;
     """,
+    # 6: one account per clip ("spread"), and views two days after posting
+    """
+    ALTER TABLE clips ADD COLUMN account TEXT;
+    ALTER TABLE clips ADD COLUMN views_48h INTEGER;
+    """,
 ]
 
 

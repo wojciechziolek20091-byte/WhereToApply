@@ -390,44 +390,86 @@ class AutotokPoster:
             return upload(str(video), text, visibility, account=account)
         return upload(str(video), text, visibility)
 
+    def targets(self) -> list[str]:
+        """Accounts that can post right now (not signed out), in order."""
+        return [a.name for a in self._accounts() if not a.problem]
+
+    def _post_one(
+        self, acct: TikTokAccount, video: Path, text: str, visibility: int, request_id: str,
+        several: bool,
+    ) -> PosterError | None:  # fmt: skip
+        """Upload to one account. None when it went out, else the error."""
+        self._write(
+            request_id,
+            {"state": "started", "at": datetime.now(UTC).isoformat(timespec="seconds")},
+            acct.name,
+        )
+        try:
+            result = self._send(acct.name, video, text, visibility)
+        except Exception as e:
+            err = self._map_error(request_id, e, acct.name)
+            if several and err.code == "tiktok_reconnect_required":
+                set_problem(self.home, acct.name, "Signed out of TikTok: log in again")
+            return err
+        entry: dict[str, Any] = {
+            "state": "done",
+            "video_id": public_post_id(result),  # "" when TikTok did not say
+            "upload_id": str(getattr(result, "video_id", "") or ""),
+        }
+        raw = getattr(result, "response", None)
+        if isinstance(raw, dict):  # kept to find the post number if it moves
+            dumped = json.dumps(raw)[:20000]
+            entry["response"] = json.loads(dumped) if len(dumped) < 20000 else dumped
+        self._write(request_id, entry, acct.name)
+        if not entry["video_id"]:
+            log.warning("autotok_no_post_id", account=acct.name, keys=sorted(raw or {})[:20])
+        if acct.problem:
+            set_problem(self.home, acct.name, "")
+        return None
+
+    def _touched(self, request_id: str, account: str) -> bool:
+        return any(e.get("state") in ("started", "done")
+                   for e in self._clip_entries(request_id, account))  # fmt: skip
+
+    def submit_to(
+        self, account: str, video: Path, text: str, privacy: str | None, request_id: str
+    ) -> SubmitResult:
+        """Post a clip to ONE account (accounts take turns, "spread"). If that
+        account turns out to be signed out, the next healthy one takes the clip.
+        A clip that went (or may have gone) out on any account is never sent again."""
+        visibility = 1 if privacy == "SELF_ONLY" else 0
+        all_accounts = self._accounts()
+        if any(self._touched(request_id, a.name) for a in all_accounts):
+            return SubmitResult(request_id)
+        several = len(all_accounts) > 1
+        first = [a for a in all_accounts if a.name == account]
+        rest = [a for a in all_accounts if a.name != account and not a.problem]
+        last: PosterError | None = None
+        for acct in first + rest:
+            err = self._post_one(acct, video, text, visibility, request_id, several)
+            if err is None:
+                return SubmitResult(request_id)
+            last = err
+            if err.code != "tiktok_reconnect_required":
+                raise err  # the clip or TikTok is the problem, not this account
+        raise last or PosterError(
+            "tiktok_reconnect_required", "every TikTok account needs logging in again"
+        )
+
     def submit(self, video: Path, text: str, privacy: str | None, request_id: str) -> SubmitResult:
+        """Post a clip to every account ("mirror")."""
         visibility = 1 if privacy == "SELF_ONLY" else 0
         all_accounts = self._accounts()
         several = len(all_accounts) > 1
         errors: list[tuple[TikTokAccount, PosterError]] = []
         for acct in all_accounts:
-            if any(e.get("state") in ("started", "done") for e in
-                   self._clip_entries(request_id, acct.name)):  # fmt: skip
+            if self._touched(request_id, acct.name):
                 continue  # already posted (or maybe posted) there: never twice
             if several and acct.problem:
                 continue  # needs logging in again: skip it, post to the others
-            self._write(
-                request_id,
-                {"state": "started", "at": datetime.now(UTC).isoformat(timespec="seconds")},
-                acct.name,
-            )
-            try:
-                result = self._send(acct.name, video, text, visibility)
-            except Exception as e:
-                err = self._map_error(request_id, e, acct.name)
+            err = self._post_one(acct, video, text, visibility, request_id, several)
+            if err is not None:
                 errors.append((acct, err))
-                if several and err.code == "tiktok_reconnect_required":
-                    set_problem(self.home, acct.name, "Signed out of TikTok: log in again")
-                continue
-            entry: dict[str, Any] = {
-                "state": "done",
-                "video_id": public_post_id(result),  # "" when TikTok did not say
-                "upload_id": str(getattr(result, "video_id", "") or ""),
-            }
-            raw = getattr(result, "response", None)
-            if isinstance(raw, dict):  # kept to find the post number if it moves
-                text = json.dumps(raw)[:20000]
-                entry["response"] = json.loads(text) if len(text) < 20000 else text
-            self._write(request_id, entry, acct.name)
-            if not entry["video_id"]:
-                log.warning("autotok_no_post_id", account=acct.name, keys=sorted(raw or {})[:20])
-            if acct.problem:
-                set_problem(self.home, acct.name, "")
         posted = [
             a for a in all_accounts
             if any(e.get("state") == "done" for e in self._clip_entries(request_id, a.name))

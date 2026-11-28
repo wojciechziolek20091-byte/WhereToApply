@@ -1555,6 +1555,11 @@ class Pipeline:
         cap = caption or Caption(
             clip["hook"], clip["summary"], tuple(json.loads(clip["hashtags_json"] or "[]"))
         )
+        f = self.caption_file(clip, self.cfg.settings.post.language)
+        try:
+            yours = f.is_file() and bool(json.loads(f.read_text(encoding="utf-8")).get("edited"))
+        except ValueError:
+            yours = False
         return build_post_text(
             hook=cap.hook,
             summary=cap.summary,
@@ -1563,6 +1568,7 @@ class Pipeline:
             channel_title=video["channel_title"] or "",
             video_url=youtube_url(video["id"], video["license"]),
             ps=self.cfg.settings.post,
+            written_by_you=yours,
         )
 
     def qa(self, clip_id: str) -> str:

@@ -243,7 +243,8 @@ def test_caption_written_in_polish(env) -> None:
     row = p.conn.execute("SELECT post_text, caption_lang, qa_json FROM clips").fetchone()
     assert row["caption_lang"] == "pl"
     assert row["post_text"].startswith("Miód nigdy się nie psuje\n\nDlaczego miód")
-    assert "#ciekawostki #nauka #dlaciebie" in row["post_text"]
+    # Specific tags only: generic ones such as #dlaciebie are dropped.
+    assert "#ciekawostki #nauka" in row["post_text"] and "#dlaciebie" not in row["post_text"]
     assert json.loads(row["qa_json"])["language"]["detail"] == "caption generated; text in pl"
     # The caption is cached: checking again needs no AI request at all.
     p.conn.execute("UPDATE clips SET state = 'rendered' WHERE id = ?", (cid,))

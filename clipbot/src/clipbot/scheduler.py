@@ -14,13 +14,15 @@ Each tick, in order:
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import signal
+import sqlite3
 import threading
 import time
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +55,45 @@ class TickReport:
 
     def add(self, s: str) -> None:
         self.actions.append(s)
+
+
+def ordered_queue(
+    conn: sqlite3.Connection,
+    s: Any,
+    now: datetime,
+    include_held: bool = False,
+    include_waiting: bool = False,
+) -> list[sqlite3.Row]:
+    """Clips waiting to post, in posting order: "Send now", then "Deploy all"
+    (oldest first), then the rest ranked by traction.order. `include_held`: also
+    list clips that wait for approval (for the Queue tab), last. `include_waiting`:
+    also list clips waiting to retry later."""
+    from clipbot import traction
+
+    base = (
+        "SELECT c.*, v.title AS video_title, v.published_at AS published_at FROM clips c "
+        "JOIN videos v ON v.id = c.video_id "
+    )
+    ready = "(next_attempt_at IS NULL OR next_attempt_at <= ?)"
+    sched = conn.execute(
+        base + f"WHERE c.state = 'scheduled' AND {ready.replace('next', 'c.next')} "
+        "ORDER BY c.post_now DESC, c.deploy_at IS NULL, c.deploy_at, c.score DESC",
+        (db.iso(now + timedelta(days=3650) if include_waiting else now),),
+    ).fetchall()
+    urgent = [r for r in sched if r["post_now"] or r["deploy_at"]]
+    rest = [r for r in sched if not (r["post_now"] or r["deploy_at"])]
+    held: list[sqlite3.Row] = []
+    passed = conn.execute(base + "WHERE c.state = 'qa_passed'").fetchall()
+    if s.review_mode != "hold":
+        rest += passed
+    elif include_held:
+        held = sorted(passed, key=lambda r: -(r["score"] or 0))
+    last = conn.execute(
+        f"SELECT video_id FROM clips WHERE state IN {POSTED} AND submitted_at IS NOT NULL "
+        "ORDER BY submitted_at DESC LIMIT 1"
+    ).fetchone()
+    ranked = traction.order(rest, now, traction.length_lift(conn), last[0] if last else None)
+    return urgent + ranked + held
 
 
 class Scheduler:
@@ -260,6 +301,35 @@ class Scheduler:
         n = stats.refresh_views(self.conn, self.now)
         if n:
             r.add(f"views updated for {n} clip(s)")
+            self.warn_low_reach(r)
+
+    def warn_low_reach(self, r: TickReport) -> None:
+        """Several posts in a row on one account with almost no views: TikTok
+        probably keeps them off the For You feed, and repeated ineligible posts can
+        make the whole account ineligible for a while (study 3.4). Alert once per
+        streak."""
+        from clipbot import traction
+
+        for account, streak in traction.low_reach_accounts(self.conn).items():
+            last = self.conn.execute(
+                "SELECT id FROM clips WHERE views_48h IS NOT NULL AND COALESCE(account, '') = ? "
+                "ORDER BY submitted_at DESC LIMIT 1",
+                (account,),
+            ).fetchone()
+            key = f"low_reach_alert:{account}"
+            if last is None or db.kv_get(self.conn, key) == last[0]:
+                continue
+            with db.tx(self.conn):
+                db.kv_set(self.conn, key, last[0])
+            who = f"account {account}" if account else "your TikTok account"
+            self.notifier.send(
+                "TikTok: posts not reaching anyone",
+                f"The last {streak} posts on {who} got under {traction.LOW_REACH} views in two "
+                "days. TikTok may be keeping them off the For You feed. Open TikTok Studio, "
+                "check each post's analytics and your inbox for an ineligibility notice, and "
+                "appeal or re-edit before posting more there.",
+            )
+            r.add(f"low reach warning for {who}")
 
     def maybe_digest(self, r: TickReport) -> None:
         local = self.local()
@@ -428,8 +498,10 @@ class Scheduler:
         t = self.local().time()
         return any(w.contains(t) for w in self.cfg.settings.publish.windows)
 
-    # Posting order: "Send now" first, then "Deploy all" (oldest first), then
-    # approved clips, then (unless every post needs approval) ready clips by score.
+    # Posting order: "Send now" first, then "Deploy all" (oldest first), then the
+    # rest by how likely each clip is to travel (traction.py): the AI's score,
+    # fresh videos first, the lengths that do well on this account, and never two
+    # clips of one video back to back while others wait.
     QUEUE_ORDER = "post_now DESC, deploy_at IS NULL, deploy_at, score DESC"
 
     def queued_count(self) -> int:
@@ -442,14 +514,26 @@ class Scheduler:
             0
         ]
 
-    def post_times(self) -> list[datetime]:
+    def targets(self) -> list[str]:
+        """With several TikTok accounts in "spread" mode: the accounts that take
+        turns, each with its own pace. Empty otherwise (one shared pace)."""
+        s = self.cfg.settings
+        if s.dry_run or s.publish.accounts_mode != "spread":
+            return []
+        fn = getattr(self.pub.poster, "targets", None)
+        names = list(fn()) if fn else []
+        return names if len(names) > 1 else []
+
+    def post_times(self, account: str | None = None) -> list[datetime]:
         since = db.iso(self.now - timedelta(hours=48))
+        extra, args = ("", ()) if account is None else (
+            " AND (account = ? OR account IS NULL)", (account,))  # fmt: skip
         return [
             db.parse_iso(r[0])
             for r in self.conn.execute(
-                f"SELECT submitted_at FROM clips WHERE state IN {POSTED} AND submitted_at >= ? "
-                "ORDER BY submitted_at",
-                (since,),
+                f"SELECT submitted_at FROM clips WHERE state IN {POSTED} AND submitted_at >= ?"
+                f"{extra} ORDER BY submitted_at",
+                (since, *args),
             )
         ]
 
@@ -459,24 +543,33 @@ class Scheduler:
         return self._candidate()[0] if ok else None
 
     def _candidate(self) -> tuple[str | None, str]:
-        now = db.iso(self.now)
-        row = self.conn.execute(
-            "SELECT id, post_now, deploy_at FROM clips WHERE state = 'scheduled' AND "
-            f"(next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY {self.QUEUE_ORDER} "
-            "LIMIT 1",
-            (now,),
-        ).fetchone()
-        if row is None and self.cfg.settings.review_mode != "hold":
-            row = self.conn.execute(
-                "SELECT id, post_now, deploy_at FROM clips WHERE state = 'qa_passed' "
-                "ORDER BY score DESC, created_at LIMIT 1"
-            ).fetchone()
-        if row is None:
+        rows = ordered_queue(self.conn, self.cfg.settings, self.now)
+        if not rows:
             return None, ""
+        row = rows[0]
         kind = "now" if row["post_now"] else "deployed" if row["deploy_at"] else "window"
         return row["id"], kind
 
+    def _pick_account(self, kind: str) -> tuple[datetime | None, str, str | None]:
+        """When the next post may go out, why, and to which account."""
+        s, queued = self.cfg.settings, self.queued_count()
+        targets = self.targets()
+        if not targets:
+            at, why = posting.earliest(s, self.now, self.post_times(), queued, kind)
+            return at, why, None
+        share = max(1, math.ceil(queued / len(targets)))
+        # The account that posted longest ago goes first when several are free.
+        last = {a: (self.post_times(a) or [datetime.min.replace(tzinfo=UTC)])[-1]
+                for a in targets}  # fmt: skip
+        best: tuple[datetime, str, str] | None = None
+        for a in sorted(targets, key=lambda a: last[a]):
+            at, why = posting.earliest(s, self.now, self.post_times(a), share, kind)
+            if at is not None and (best is None or at < best[0]):
+                best = (at, why, a)
+        return best if best else (None, "no posting windows set", None)
+
     def can_publish(self) -> tuple[bool, str]:
+        self._account: str | None = None
         paused, why = self.paused()
         if paused:
             return False, f"paused ({why})"
@@ -485,17 +578,17 @@ class Scheduler:
         cid, kind = self._candidate()
         if cid is None:
             return False, "nothing to post"
-        at, why = posting.earliest(
-            self.cfg.settings, self.now, self.post_times(), self.queued_count(), kind
-        )
+        at, why, account = self._pick_account(kind)
         if at is None or at > self.now:
             return False, f"waiting for the {why}" if at else why
+        self._account = account
         return True, "ok"
 
     def maybe_publish(self, r: TickReport) -> None:
         cid = self.next_clip()
         if cid:
-            r.add(f"publish {cid}: {self.pub.start(cid)}")
+            account = getattr(self, "_account", None)
+            r.add(f"publish {cid}: {self.pub.start(cid, account=account)}")
 
     def poll_publishing(self, r: TickReport) -> None:
         for c in self.conn.execute("SELECT id FROM clips WHERE state = 'publishing'"):

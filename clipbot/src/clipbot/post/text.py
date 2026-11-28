@@ -14,6 +14,7 @@ original creator goes here, in text, never as an overlay on the video.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from clipbot.config import PostSettings, Source
@@ -50,13 +51,49 @@ def youtube_url(video_id: str, license_: str | None) -> str | None:
     return f"https://www.youtube.com/watch?v={video_id}"
 
 
-def hashtags(model_tags: Sequence[str], ps: PostSettings) -> list[str]:
+# Tags that say nothing about the clip. The evidence that they help is too thin to
+# act on, while 2-3 specific tags (the show, the person, the topic) tell TikTok
+# who to show it to and give search something to match (study 4.6, 5.7). Your own
+# extra_hashtags are always kept.
+GENERIC_TAGS = frozenset({
+    "fyp", "foryou", "foryoupage", "fy", "fypage", "fypシ", "viral", "viralvideo",
+    "trending", "trend", "tiktok", "explore", "xyzbca", "dlaciebie", "dc", "dlaciebiee",
+    "polska", "wow", "funny", "shorts", "reels", "follow", "like",
+})  # fmt: skip
+
+# Asking for likes, follows or gifts gets a post kept off the For You feed, and
+# asking for likes cut interactions in Metricool's data (study 4.8). Asking a
+# question is fine. Sentences like these are removed from the AI's text.
+_BAIT = re.compile(
+    r"(?i)\b(follow\s+(for|me|us)|like\s+(if|and|for)|smash\s+(that|the)\s+like|"
+    r"(za)?obserwuj|polub(cie)?\b|zostaw\s+(lajka|serduszko)|daj\s+(lajka|serduszko|follow)|"
+    r"udostępnij|subskrybuj|subscribe|part\s*2|część\s*(2|druga|ii)\b|cz\.\s*2)"
+)
+
+
+def strip_bait(text: str) -> str:
+    """Remove sentences that ask for likes, follows, shares or a part 2."""
+    parts = re.split(r"(?<=[.!?…])\s+", text.strip())
+    kept = [p for p in parts if not _BAIT.search(p)]
+    return " ".join(kept).strip()
+
+
+def hashtags(model_tags: Sequence[str], ps: PostSettings, keep_all: bool = False) -> list[str]:
+    def clean(t: str) -> str:
+        return "".join(ch for ch in t.strip().lstrip("#").lower() if ch.isalnum() or ch == "_")
+
+    own = [clean(t) for t in ps.extra_hashtags]
     out: list[str] = []
-    for t in [*ps.extra_hashtags, *model_tags]:
-        t = "".join(ch for ch in t.strip().lstrip("#").lower() if ch.isalnum() or ch == "_")
+    for t in own:
         if t and t not in out:
             out.append(t)
-    return out[: ps.max_hashtags]
+    for t in model_tags:
+        t = clean(t)
+        if t and t not in out and (keep_all or t not in GENERIC_TAGS):
+            out.append(t)
+    if keep_all:
+        return out[:8]
+    return out[: max(ps.max_hashtags, len([t for t in own if t]))]
 
 
 def source_line(
@@ -85,8 +122,13 @@ def build_post_text(
     channel_title: str,
     video_url: str | None,
     ps: PostSettings,
+    written_by_you: bool = False,
 ) -> str:
-    tags = " ".join(f"#{t}" for t in hashtags(model_tags, ps))
+    """`written_by_you`: the caption was typed in the editor, so it is used as it
+    is (no tags or sentences are removed)."""
+    tags = " ".join(f"#{t}" for t in hashtags(model_tags, ps, keep_all=written_by_you))
+    if not written_by_you:
+        hook, summary = strip_bait(hook) or hook.strip(), strip_bait(summary)
     credit = source_line(source, channel_title, video_url, ps)
     if source.tiktok_mention:
         credit = f"{credit} @{source.tiktok_mention}" if credit else f"@{source.tiktok_mention}"

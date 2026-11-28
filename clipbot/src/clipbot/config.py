@@ -170,6 +170,10 @@ class PublishSettings(_Strict):
     poster: Literal["autotok", "uploadpost", "tiktok_direct"] = "autotok"
     privacy: Literal[PRIVACY_LEVELS] = "account_default"  # type: ignore[valid-type]
     posts_per_day: int | None = Field(None, ge=1)  # None: no daily limit
+    # With several TikTok accounts: "spread" posts each clip to one account, taking
+    # turns (copies of one clip on accounts you run compete with each other and
+    # can get them banned together); "mirror" posts every clip to every account.
+    accounts_mode: Literal["spread", "mirror"] = "spread"
     min_gap_minutes: int = Field(120, ge=0)
     windows: list[PublishWindow]
 
@@ -218,7 +222,7 @@ class PostSettings(_Strict):
     # Your own tags, put first on every post (e.g. ["fyp"]). The AI's topic tags
     # fill the rest, up to max_hashtags.
     extra_hashtags: list[str] = Field(default_factory=list)
-    max_hashtags: int = Field(5, ge=1, le=10)
+    max_hashtags: int = Field(3, ge=1, le=10)  # 2-3 specific tags do the job
     license_labels: dict[str, str] = Field(
         default_factory=lambda: {"cc_by": "CC BY", "permission": "used with permission"}
     )

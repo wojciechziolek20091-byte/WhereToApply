@@ -233,7 +233,7 @@ is not reachable; that is deliberate.
 ## How posting is paced
 
 - **Posting windows** take a few clips at once, depending on how many are queued:
-  1 clip while up to 3 wait, 2 while up to 8 wait, then 3, 10 minutes apart. The
+  1 clip while up to 3 wait, 2 up to 8, 3 up to 15, 5 up to 30, then 8, 10 minutes apart. The
   first post of a window keeps the usual gap (`min_gap_minutes`) from the last one.
 - **Deploy all** clips skip the windows and post one at a time, the usual gap apart.
   **Turn Off Deploy** (on the video's clips, under a finished video on Upload, or
@@ -242,7 +242,31 @@ is not reachable; that is deliberate.
   without waiting for a window or a gap.
 - There is no daily limit by default. Set a **daily limit** in Settings to cap how
   many posts go out in any 24 hours, whatever route they take.
-- The **Queue** tab shows the order and the expected time of every queued clip.
+- The **Queue** tab shows the order, the expected time and (with several accounts)
+  the account of every queued clip.
+
+## Posting for reach
+
+How clip mob posts follows a study of TikTok's recommendation system ("What Makes a
+TikTok Travel", 28 November 2026):
+
+- **One account per clip.** With several TikTok accounts, each clip goes to one of
+  them and they take turns, each at its own pace, so more different clips go out.
+  Copies of one clip on accounts you run compete with each other, and TikTok can
+  ban linked accounts together. Settings can switch to every clip on every account.
+- **Fresh moments first.** Clips of videos published in the last days post before
+  the backlog, and two clips of the same video are not posted back to back while
+  others wait.
+- **Captions for search and comments.** The first line names the person and the
+  topic the way people search; the text ends on a question viewers disagree about;
+  2-3 specific hashtags, no generic ones such as #fyp; never a request for likes,
+  follows or a "part 2". A caption you write in the editor is posted as written.
+- **Learning from your numbers.** Each clip's views two days after posting are
+  kept. After 20 clips, Home shows what travels on your account (by length, posting
+  time and account), and the lengths that do best post first.
+- **Posts kept off the For You feed.** A clip with under 30 views in two days is
+  flagged, and three in a row on one account sends an alert: check TikTok Studio
+  for an ineligibility notice before posting more there.
 
 ## Going live
 
