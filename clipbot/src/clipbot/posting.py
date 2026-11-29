@@ -7,9 +7,10 @@ dashboard's Queue tab (which shows the order and times ahead of time).
 - "Deploy all" clips skip the windows and post one at a time, the usual gap apart.
 - "Send now" clips skip windows and gaps.
 - An optional daily limit (`posts_per_day`); none by default.
-- The autoclipper (`autoclip.clips_per_day`) sets the pace instead: each window
-  takes its share of the day's number (by its length), spaced to fit inside it,
-  and no more than that number goes out a day (per account when they take turns).
+- The autoclipper (`autoclip.clips_per_day`) sets the pace instead: the same
+  number every day, split evenly over the posting windows (half in each of two),
+  spaced to fit inside each window (per account when they take turns). Clips made
+  beyond the day's number wait for the next days.
 """
 
 from __future__ import annotations
@@ -64,18 +65,26 @@ def next_window_start(s: Settings, t: datetime) -> datetime | None:
     return later[0] if later else None
 
 
-def autoclip_plan(s: Settings, accounts: int = 1) -> tuple[int, dict[tuple[int, int], int]] | None:
+def autoclip_plan(
+    s: Settings, accounts: int = 1, index: int = 0
+) -> tuple[int, dict[tuple[int, int], int]] | None:
     """With the autoclipper on: (posts a day on one timeline, posts per window,
-    keyed by the window's start (hour, minute)). None when it is off."""
+    keyed by the window's start (hour, minute)). None when it is off. `index`:
+    which of the accounts this is, so their remainders fall in different windows
+    and the day stays even (two accounts at 25: 13 + 12 and 12 + 13)."""
     a = s.autoclip
     if not a.enabled:
         return None
     per_day = math.ceil(a.clips_per_day / max(accounts, 1))
     if s.publish.posts_per_day:
         per_day = min(per_day, s.publish.posts_per_day)
-    lengths = {(w.start.hour, w.start.minute): _minutes(w) for w in s.publish.windows}
-    total = sum(lengths.values()) or 1
-    return per_day, {k: max(1, math.ceil(per_day * m / total)) for k, m in lengths.items()}
+    wins = [(w.start.hour, w.start.minute) for w in s.publish.windows]
+    # An even split; the remainder goes to the earliest windows, rotated per account.
+    n = max(len(wins), 1)
+    base, extra = divmod(per_day, n)
+    return per_day, {
+        k: base + (1 if (i - index) % n < extra else 0) for i, k in enumerate(sorted(wins))
+    }
 
 
 def _minutes(w: Any) -> int:
@@ -91,6 +100,7 @@ def earliest(
     queued: int,
     kind: str = "window",
     accounts: int = 1,
+    account_index: int = 0,
 ) -> tuple[datetime | None, str]:
     """The earliest moment at or after `t` a clip may post, and what it waits for.
 
@@ -98,7 +108,7 @@ def earliest(
     post. `kind`: "window" (normal), "deployed" (Deploy all) or "now" (Send now).
     None when no window is ever open. `accounts`: how many accounts take turns
     (each has its own timeline), for the autoclipper's share per account."""
-    plan = autoclip_plan(s, accounts)
+    plan = autoclip_plan(s, accounts, account_index)
     limit = plan[0] if plan else s.publish.posts_per_day  # None: no daily limit
     gap = timedelta(minutes=s.publish.min_gap_minutes)
     x, why = t, "next in line"
@@ -127,7 +137,7 @@ def earliest(
             local = w[0].astimezone(s.tz)
             n = plan[1].get((local.hour, local.minute), 1)
             # Spaced to fit: 25 clips in a two-hour window go about 5 minutes apart.
-            burst = max(timedelta(minutes=1), min(BURST_GAP, (w[1] - w[0]) / n))
+            burst = max(timedelta(minutes=1), min(BURST_GAP, (w[1] - w[0]) / max(n, 1)))
         else:
             # Sized by the queue as it was when the window opened: posts already
             # made in this window count back in.

@@ -259,8 +259,8 @@ purchase). clip mob makes them go far and carries on when they run out, at no co
   Backup AI) and **Ollama**, a free AI on this computer (install it from
   ollama.com, then `ollama pull qwen3:8b`; clip mob finds it by itself). A service
   that reports its daily limit is set aside until the next day.
-- **Stock.** The autoclipper keeps up to two days of clips ready, so a day when
-  all the free AI is used up still posts. Its panel says when the AI is back.
+- **Stock.** The autoclipper uses every request it has to build stock, so days
+  when all the free AI is used up still post. Its panel says when the AI is back.
 
 ## Analytics
 
@@ -287,15 +287,17 @@ the numbers show growth, not just totals.
 channel's link, say whose videos they are, and how many clips a day you want (for
 example 50). Then, in the background:
 
-- Every couple of minutes it checks whether a day of clips is ready or on the way.
-  If not, it starts the channel's next video: the newest first (new uploads are
-  noticed within the hour), then older ones, back through the whole channel. Once
-  every video is clipped, it clips them again for more, different moments, best
-  performers first.
-- The clips are posted in your posting windows, paced so the day's number goes
-  out: each window takes its share (by its length), spaced to fit. With several
-  TikTok accounts they take turns (or every clip goes to every account, if set in
-  Settings).
+- **Making:** as many clips as the free AI allows. It starts the channel's next
+  video whenever the AI has requests left (10 clips a video, the most per request):
+  the newest first (new uploads are noticed within the hour), then older ones,
+  back through the whole channel, then the same videos again for more, different
+  moments, best performers first. When the AI's daily limits are used up, it waits
+  and starts again the moment they reset. It stops only at a month of stock, or
+  3 GB before the disk limit that would pause the bot.
+- **Posting:** the same number every day, split evenly over the posting windows
+  (half in each of two), spaced to fit inside each window. Clips made beyond the
+  day's number wait in the queue for the next days. With several TikTok accounts
+  they take turns, and the day stays even across them (25 + 25 for 50).
 - The tab shows today's posts against the target, clips ready and on the way, the
   next post and what the autoclipper did last. **Stop Autoclipper** stops making
   new clips; clips already made still post.

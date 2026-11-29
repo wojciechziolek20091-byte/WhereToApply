@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -33,9 +34,14 @@ CHECK_EVERY = timedelta(minutes=2)
 NEWEST_EVERY = timedelta(hours=1)  # look for new uploads this often
 MAX_IN_PROGRESS = 2  # videos being clipped at once (the bot runs two in parallel)
 MAX_ROUNDS = 6  # times one video is clipped for more moments
-# Clips kept ready or on the way, in days of posting: while AI requests are left
-# they are used to build stock, so a day when the free AI runs out still posts.
-STOCK_DAYS = 2
+# Making and posting are separate. Making: as many clips as the free AI allows,
+# every request used as soon as the daily limits reset (the most clips per video,
+# so the most clips per request). Posting: a fixed number a day, split evenly over
+# the posting windows (posting.py); what is made beyond that waits for later days.
+# Making stops only at this much stock (in days of posting), or when the disk
+# gets near the bot's own safety limit.
+MAX_STOCK_DAYS = 30
+DISK_MARGIN_GB = 3
 PENDING_VIDEO = ("discovered", "acquiring", "acquired", "acquire_failed", "transcribing",
                  "transcribed", "selecting", "selected")  # fmt: skip
 CLIPS_ON_THE_WAY = ("selected", "rendering", "rendered")
@@ -175,9 +181,13 @@ class AutoClipper:
             return Step("error", "the autoclipper's channel is no longer in your channels")
         have = supply(self.conn, source.id)
         on_hand = have["ready"] + have["making"] + have["expected"]
-        target = s.clips_per_day * STOCK_DAYS
-        if on_hand >= target:  # two days of posting are covered
+        target = s.clips_per_day * MAX_STOCK_DAYS
+        if on_hand >= target:
             return Step("enough", f"{on_hand} clips ready or on the way")
+        free_gb = shutil.disk_usage(self.pipe.paths.root).free / 1024**3
+        need = self.cfg.settings.safety.min_free_disk_gb + DISK_MARGIN_GB
+        if free_gb < need:  # before the bot's own disk check pauses posting too
+            return Step("disk", f"{free_gb:.1f} GB free; making more clips needs {need:g} GB")
         waiting = self.conn.execute(
             "SELECT COUNT(*) FROM videos WHERE source_id = ? AND state = 'transcribed' "
             "AND next_attempt_at > ?",
@@ -187,7 +197,7 @@ class AutoClipper:
             return Step("waiting_ai", f"{waiting} video(s) wait for the AI")
         if have["videos"] >= MAX_IN_PROGRESS:
             return Step("busy", f"{have['videos']} videos being clipped")
-        count = max(3, min(MAX_CLIPS, target - on_hand))
+        count = MAX_CLIPS  # the most clips per AI request
         started = self._start_new(now, source, count)
         if started:
             return started

@@ -33,9 +33,9 @@
       <label for="ac-perm">Your proof of permission</label>
       <input id="ac-perm" name="permission_ref" type="text" autocomplete="off" placeholder="Email from the creator, 2 Nov 2026…">
     </div>
-    <label for="ac-n">Clips a day</label>
+    <label for="ac-n">Clips posted a day</label>
     <input id="ac-n" name="clips_per_day" type="number" min="1" max="500" inputmode="numeric" required value="{{ auto.target }}">
-    <p class="muted small">Newest videos first, then older ones. Posted in your posting windows ({% for w in s.publish.windows %}{{ w.start.strftime('%H:%M') }}-{{ w.end.strftime('%H:%M') }}{{ ', ' if not loop.last }}{% endfor %}){% if auto.accounts|length > 1 %}, {{ 'each clip to one of' if auto.mode == 'spread' else 'every clip to all' }} your {{ auto.accounts|length }} TikTok accounts{% endif %}.</p>
+    <p class="muted small">It makes as many clips as the free AI allows (newest videos first, then older ones) and posts this many every day, split evenly over your posting windows ({% for w in s.publish.windows %}{{ w.start.strftime('%H:%M') }}-{{ w.end.strftime('%H:%M') }}{{ ', ' if not loop.last }}{% endfor %}){% if auto.accounts|length > 1 %}, {{ 'each clip to one of' if auto.mode == 'spread' else 'every clip to all' }} your {{ auto.accounts|length }} TikTok accounts{% endif %}.</p>
     {% if s.dry_run and auto.tiktok %}
     <label class="toggle"><input type="checkbox" name="live" checked><span><span class="toggle-title">Post to TikTok for real</span><span class="muted small">Turns practice mode off. Without this, clips are made and checked but never posted.</span></span></label>
     {% endif %}

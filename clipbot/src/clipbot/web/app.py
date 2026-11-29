@@ -295,6 +295,27 @@ def create_app(
             a.label for a in tiktok_accounts(cfg) if not a.problem
         ]
         view["ai"] = autoclip.ai_status(conn, now)
+        # Each window's share of the day, over all accounts that take turns.
+        from clipbot import posting
+
+        n_acc = max(len(turns), 1) if cfg.settings.publish.accounts_mode == "spread" else 1
+        totals: dict[tuple[int, int], int] = {}
+        for i in range(n_acc):
+            plan = posting.autoclip_plan(
+                cfg.settings.model_copy(
+                    update={"autoclip": cfg.settings.autoclip.model_copy(update={"enabled": True})}
+                ),
+                n_acc,
+                i,
+            )
+            for k, v in (plan[1] if plan else {}).items():
+                totals[k] = totals.get(k, 0) + v
+        wins = sorted(cfg.settings.publish.windows, key=lambda w: (w.start.hour, w.start.minute))
+        view["plan"] = [
+            (f"{w.start.strftime('%H:%M')}-{w.end.strftime('%H:%M')}",
+             totals.get((w.start.hour, w.start.minute), 0))
+            for w in wins
+        ]  # fmt: skip
         view["backups"] = sum(1 for b in backup_ai_status(cfg) if b["ready"])
         view["practice"] = cfg.settings.dry_run
         view["tiktok"] = bool(tiktok_label(cfg))

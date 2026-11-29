@@ -599,8 +599,9 @@ class Scheduler:
         best: tuple[datetime, str, str] | None = None
         for a in sorted(targets, key=lambda a: last[a]):
             at, why = posting.earliest(
-                s, self.now, self.post_times(a), share, kind, accounts=len(targets)
-            )
+                s, self.now, self.post_times(a), share, kind, accounts=len(targets),
+                account_index=targets.index(a),
+            )  # fmt: skip
             if at is not None and (best is None or at < best[0]):
                 best = (at, why, a)
         return best if best else (None, "no posting windows set", None)

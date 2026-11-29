@@ -87,19 +87,20 @@ def test_channel_uploads_newest_first_in_pages() -> None:
 
 
 def test_newest_first_then_older_then_more_clips(env, tmp_path: Path) -> None:
-    ac, _, _ = setup(env, target=5, short={"vid0000000b"})  # keeps 2 days: 10 clips
+    ac, _, _ = setup(env, target=5, short={"vid0000000b"})
     s = ac.step(DAY1)
     assert s.action == "started" and s.video_id == "vid0000000a"
     row = env[2].execute("SELECT * FROM videos WHERE id = 'vid0000000a'").fetchone()
     m = json.loads(row["meta_json"])
-    assert m["origin"] == "autoclip" and m["clip_count"] == 10
-    assert ac.step(DAY1).action == "enough"  # 10 on the way covers two days of 5
-    finish(env, "vid0000000a", tmp_path)
+    assert m["origin"] == "autoclip" and m["clip_count"] == 10  # the most per AI request
 
+    # It keeps making clips while the AI allows, beyond the day's 5:
     s = ac.step(DAY1)  # b is too short (skipped), so the next page's c
     assert s.action == "started" and s.video_id == "vid0000000c"
     skipped = env[2].execute("SELECT state FROM videos WHERE id = 'vid0000000b'").fetchone()
     assert skipped["state"] == "skipped"
+    assert ac.step(DAY1).action == "busy"  # two at once
+    finish(env, "vid0000000a", tmp_path)
     finish(env, "vid0000000c", tmp_path)
 
     s = ac.step(DAY1)  # the whole channel is clipped: more, different clips
@@ -121,6 +122,22 @@ def test_new_uploads_are_noticed_and_go_first(env, tmp_path: Path) -> None:
     assert ac.step(DAY1 + timedelta(hours=2)).video_id == "vid0000000n"
 
 
+def test_stops_making_at_a_month_of_stock_or_near_the_disk_limit(env, monkeypatch) -> None:
+    import shutil
+    from collections import namedtuple
+
+    ac, _, _ = setup(env, target=1)
+    monkeypatch.setattr(autoclip, "supply", lambda conn, sid: {
+        "ready": 30, "making": 0, "expected": 0, "videos": 0})  # fmt: skip
+    assert ac.step(DAY1).action == "enough"  # 30 days of 1 a day
+    monkeypatch.setattr(autoclip, "supply", lambda conn, sid: {
+        "ready": 0, "making": 0, "expected": 0, "videos": 0})  # fmt: skip
+    usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: usage(100 * 1024**3, 0, 6 * 1024**3))
+    s = ac.step(DAY1)
+    assert s.action == "disk" and "6.0 GB free" in s.detail
+
+
 def test_at_most_two_videos_at_once_and_count_follows_the_gap(env) -> None:
     ac, _, _ = setup(env, target=40)
     first = ac.step(DAY1)
@@ -137,6 +154,10 @@ def test_day_target_paces_the_posting_windows(env) -> None:
             update={"posts_per_day": None, "min_gap_minutes": 10}),
     })  # fmt: skip
     tz = ZoneInfo("Europe/Warsaw")
+    # Half in each window, every day; with two accounts the day is still 25 + 25.
+    plan = [posting.autoclip_plan(s, 2, i)[1] for i in (0, 1)]
+    assert [sum(p[k] for p in plan) for k in sorted(plan[0])] == [25, 25]
+    assert sorted(posting.autoclip_plan(s, 1)[1].values()) == [25, 25]
     for accounts, per_account in ((1, 50), (2, 25)):
         t, posts = datetime(2026, 11, 23, tzinfo=tz), []
         for _ in range(200):
