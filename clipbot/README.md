@@ -246,6 +246,22 @@ is not reachable; that is deliberate.
 - The **Queue** tab shows the order, the expected time and (with several accounts)
   the account of every queued clip.
 
+## When the free AI runs out
+
+OpenRouter's free AI allows 50 requests a day (1,000 after a one-time $10 credit
+purchase). clip mob makes them go far and carries on when they run out, at no cost:
+
+- **Fewer requests per video.** Videos up to 2.5 hours are read in one request
+  (longer ones in two-hour parts); a request tries at most 3 models; a model that
+  answers badly is not tried again for half an hour.
+- **Free backup AI services**, used in this order once OpenRouter's requests are
+  used up: **Groq**, **Google Gemini** and **Cerebras** (each a free key: Settings,
+  Backup AI) and **Ollama**, a free AI on this computer (install it from
+  ollama.com, then `ollama pull qwen3:8b`; clip mob finds it by itself). A service
+  that reports its daily limit is set aside until the next day.
+- **Stock.** The autoclipper keeps up to two days of clips ready, so a day when
+  all the free AI is used up still posts. Its panel says when the AI is back.
+
 ## Analytics
 
 **Analytics** (in the menu) shows what every TikTok account did, all together and

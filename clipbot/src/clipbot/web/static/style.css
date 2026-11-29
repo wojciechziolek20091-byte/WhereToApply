@@ -655,3 +655,6 @@ body.wide #practice-note { display: none; }
 .tile-link { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: none; font-weight: 500; }
 .tile-link:hover { color: var(--text); }
 .tile-views .tile-label { display: flex; align-items: center; gap: 6px; }
+.key-inline { display: flex; gap: 8px; align-items: center; }
+.key-inline input { width: 16em; max-width: 50vw; }
+@media (max-width: 560px) { .accounts li.ai-row { flex-wrap: wrap; } .accounts li.ai-row .row-actions, .key-inline { width: 100%; } .key-inline input { flex: 1; max-width: none; } }

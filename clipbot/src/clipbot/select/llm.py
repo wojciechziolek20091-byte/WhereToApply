@@ -428,8 +428,14 @@ class FreeModelRouter:
         try:
             value = validate(extract_json(text))
         except InvalidOutput:
+            # A model that answers badly is not tried again for a while: every
+            # try counts against the free daily allowance.
+            if m.id not in ROUTER_IDS:
+                self._cool(m.id, "invalid_output", 30 * 60)
             return "invalid_json" if not _looks_like_json(text) else "invalid_output", None
         except ValueError:  # includes pydantic.ValidationError
+            if m.id not in ROUTER_IDS:
+                self._cool(m.id, "invalid_output", 30 * 60)
             return "invalid_output", None
 
         return "ok", LLMResult(
@@ -454,9 +460,22 @@ def router_from_config(
     cfg: Any,
     http: httpx.Client | None = None,
     on_paid_usage: Callable[[str, float], None] | None = None,
+    on_state: Callable[[dict[str, Any]], None] | None = None,
+) -> Any:
+    """Build the router from AppConfig: OpenRouter's free models first, then the
+    free backup services that have a key (or run here), in order (backups.py).
+    `on_paid_usage` is wired by the pipeline, which records an alert and pauses."""
+    from clipbot.select.backups import ChainRouter, backups_from_config
+
+    primary = openrouter_from_config(cfg, http, on_paid_usage)
+    return ChainRouter(primary, backups_from_config(cfg), on_state=on_state)
+
+
+def openrouter_from_config(
+    cfg: Any,
+    http: httpx.Client | None = None,
+    on_paid_usage: Callable[[str, float], None] | None = None,
 ) -> FreeModelRouter:
-    """Build the router from AppConfig. `on_paid_usage` is wired by the pipeline,
-    which records an alert and pauses."""
     key = cfg.secrets.openrouter_api_key
     llm = cfg.settings.llm
     return FreeModelRouter(

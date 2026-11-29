@@ -145,15 +145,21 @@ def test_bad_key_pauses(env) -> None:
     assert conn.execute("SELECT COUNT(*) FROM events WHERE level='alert'").fetchone()[0] == 1
 
 
-def test_long_video_is_chunked(env) -> None:
+def test_videos_up_to_two_and_a_half_hours_take_one_request(env) -> None:
     long_words = speech(sentences=600)  # 600 * 5 s = 50 minutes
-    router = FakeRouter([{"clips": [clip(100.4, 133.5)]}, {"clips": [clip(2300.4, 2333.5)]}])
+    router = FakeRouter([{"clips": [clip(100.4, 133.5), clip(2300.4, 2333.5)]}])
     to_transcribed(env, router, fake_transcript(long_words))
-    # Both windows at once, then both again for the 3rd clip asked for (none left here).
-    assert len(router.calls) >= 3
-    prompts = " ".join(c[1]["content"] for c in router.calls[:2])
-    assert "from 00:00.0 to 30:00.0" in prompts and "from 28:00.0 to " in prompts
+    first = router.calls[0][1]["content"]
+    assert "from 00:00.0 to" not in first  # the whole transcript, not a window
     assert env[2].execute("SELECT COUNT(*) FROM clips").fetchone()[0] == 2
+
+
+def test_longer_videos_are_read_in_two_hour_windows(env) -> None:
+    long_words = speech(sentences=2040)  # 170 minutes
+    router = FakeRouter([{"clips": [clip(100.4, 133.5)]}, {"clips": [clip(8000.4, 8033.5)]}])
+    to_transcribed(env, router, fake_transcript(long_words))
+    prompts = " ".join(c[1]["content"] for c in router.calls[:2])
+    assert "from 00:00.0 to 120:00.0" in prompts and "from 118:00.0 to " in prompts
 
 
 def test_local_file_needs_a_source_whose_rights_apply(env, config_dir: Path) -> None:

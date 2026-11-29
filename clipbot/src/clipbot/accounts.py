@@ -25,6 +25,9 @@ ENV_KEYS = (
     "UPLOAD_POST_PROFILE",
     "NOTIFY_URL",
     "DASHBOARD_PASSWORD",
+    "GROQ_API_KEY",
+    "GEMINI_API_KEY",
+    "CEREBRAS_API_KEY",
 )
 
 
@@ -111,6 +114,28 @@ def check_openrouter(key: str, http: httpx.Client | None = None) -> str:
         raise SetupError(
             f"OpenRouter answered with an error ({r.status_code}). Try again in a minute."
         )
+    return "Key works."
+
+
+def check_backup_ai(service: str, key: str, http: httpx.Client | None = None) -> str:
+    """A free backup AI service's key (Groq, Google Gemini, Cerebras)."""
+    from clipbot.select.backups import SERVICES
+
+    svc = SERVICES.get(service)
+    if svc is None or svc.env is None:
+        raise SetupError("Unknown AI service.")
+    key = _clean(key)
+    client = http or httpx.Client(base_url=svc.base_url, timeout=20)
+    try:
+        r = client.get("/models", headers={"Authorization": f"Bearer {key}"})
+    except httpx.HTTPError:
+        raise SetupError(
+            f"Could not reach {svc.name}. Check your internet connection and try again."
+        ) from None
+    if r.status_code in (400, 401, 403):
+        raise SetupError(f"{svc.name} did not accept this key. Copy it again from {svc.signup}.")
+    if r.status_code != 200:
+        raise SetupError(f"{svc.name} answered with an error ({r.status_code}). Try again later.")
     return "Key works."
 
 

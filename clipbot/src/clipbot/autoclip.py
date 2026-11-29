@@ -33,6 +33,9 @@ CHECK_EVERY = timedelta(minutes=2)
 NEWEST_EVERY = timedelta(hours=1)  # look for new uploads this often
 MAX_IN_PROGRESS = 2  # videos being clipped at once (the bot runs two in parallel)
 MAX_ROUNDS = 6  # times one video is clipped for more moments
+# Clips kept ready or on the way, in days of posting: while AI requests are left
+# they are used to build stock, so a day when the free AI runs out still posts.
+STOCK_DAYS = 2
 PENDING_VIDEO = ("discovered", "acquiring", "acquired", "acquire_failed", "transcribing",
                  "transcribed", "selecting", "selected")  # fmt: skip
 CLIPS_ON_THE_WAY = ("selected", "rendering", "rendered")
@@ -172,9 +175,16 @@ class AutoClipper:
             return Step("error", "the autoclipper's channel is no longer in your channels")
         have = supply(self.conn, source.id)
         on_hand = have["ready"] + have["making"] + have["expected"]
-        target = s.clips_per_day
-        if on_hand >= target:  # a day of posting is covered
+        target = s.clips_per_day * STOCK_DAYS
+        if on_hand >= target:  # two days of posting are covered
             return Step("enough", f"{on_hand} clips ready or on the way")
+        waiting = self.conn.execute(
+            "SELECT COUNT(*) FROM videos WHERE source_id = ? AND state = 'transcribed' "
+            "AND next_attempt_at > ?",
+            (source.id, db.iso(now)),
+        ).fetchone()[0]
+        if waiting:  # the AI is out for now: starting more videos would only queue them
+            return Step("waiting_ai", f"{waiting} video(s) wait for the AI")
         if have["videos"] >= MAX_IN_PROGRESS:
             return Step("busy", f"{have['videos']} videos being clipped")
         count = max(3, min(MAX_CLIPS, target - on_hand))
@@ -258,7 +268,30 @@ def status(conn: sqlite3.Connection, cfg: Any, now: datetime) -> dict[str, Any]:
     out["last"] = last
     out["progress"] = min(1.0, out["today"]["posted"] / max(s.clips_per_day, 1))
     out["per_window"] = math.ceil(s.clips_per_day / max(len(cfg.settings.publish.windows), 1))
+    out["stock_days"] = round(
+        (out["supply"]["ready"] + out["supply"]["making"] + out["supply"]["expected"])
+        / max(s.clips_per_day, 1), 1
+    )  # fmt: skip
     return out
+
+
+def ai_status(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
+    """Which AI services are used up and until when, and videos waiting for AI."""
+    state = _kv_json(conn, "ai:state", {})
+    services = []
+    for key, st in state.items():
+        until = st.get("out_until")
+        out = datetime.fromtimestamp(until, now.tzinfo) if until else None
+        services.append({"key": key, "name": st.get("name", key),
+                         "out_until": out if out and out > now else None})  # fmt: skip
+    waiting = conn.execute(
+        "SELECT COUNT(*) FROM videos WHERE state = 'transcribed' AND next_attempt_at > ?",
+        (db.iso(now),),
+    ).fetchone()[0]
+    usable = [s for s in services if not s["out_until"]]
+    back = min((s["out_until"] for s in services if s["out_until"]), default=None)
+    return {"services": services, "waiting": waiting, "all_out": bool(services) and not usable,
+            "back": back}  # fmt: skip
 
 
 def record(conn: sqlite3.Connection, step: Step, now: datetime) -> None:

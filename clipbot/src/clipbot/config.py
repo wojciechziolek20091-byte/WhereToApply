@@ -81,7 +81,10 @@ class LLMSettings(_Strict):
         default_factory=lambda: ["nvidia/nemotron-3.5-super-vl:free", "openrouter/free"]
     )
     min_context_tokens: int = Field(32_000, ge=8_000)
-    max_models_per_call: int = Field(6, ge=1, le=20)
+    # Every model tried counts against the free daily allowance, answer or not.
+    max_models_per_call: int = Field(3, ge=1, le=20)
+    # Ollama: a free AI on this computer, used last when it is installed and running.
+    use_ollama: bool = True
     cooldown_minutes: float = Field(15, ge=1)
 
 
@@ -455,6 +458,10 @@ class Secrets(BaseSettings):
     tiktok_access_token: SecretStr | None = None  # sandbox testing only
     notify_url: SecretStr | None = None
     dashboard_password: SecretStr | None = None
+    # Free backup AI services, used when OpenRouter's free requests run out.
+    groq_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    cerebras_api_key: SecretStr | None = None
 
     def values(self) -> list[str]:
         """All secret values, for the log redactor."""
@@ -466,6 +473,9 @@ class Secrets(BaseSettings):
             "notify_url",
             "tiktok_access_token",
             "dashboard_password",
+            "groq_api_key",
+            "gemini_api_key",
+            "cerebras_api_key",
         ):
             v = getattr(self, name)
             if v is not None and v.get_secret_value():

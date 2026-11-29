@@ -47,6 +47,27 @@
   </form>
 </section>
 
+<section class="panel" aria-labelledby="ai-h">
+  <h2 id="ai-h">Backup AI <span class="muted small">(free)</span></h2>
+  <p class="muted small">OpenRouter's free AI allows 50 requests a day. When they run out, clip mob carries on with these free services, in this order. Each needs only a free sign-up; no card. Ollama runs on this computer and needs no key.</p>
+  <ul class="accounts">
+    {% for b in accounts.backup_ai %}
+    <li class="ai-row">
+      <span><b>{{ b.name }}</b><br><span class="small {{ '' if b.ready else 'muted' }}">{% if b.ready %}<i class="ph ph-check-circle" aria-hidden="true"></i> {{ 'Running on this computer' if not b.needs_key else 'Ready' }}{% elif b.needs_key %}Free key from <a href="https://{{ b.signup }}" target="_blank" rel="noopener">{{ b.signup }}</a>{% else %}Not running. Install it from <a href="https://{{ b.signup }}" target="_blank" rel="noopener">{{ b.signup }}</a>, then run <code>ollama pull qwen3:8b</code>{% endif %}</span></span>
+      {% if b.needs_key %}
+      <span class="row-actions">
+        {% if b.ready %}
+        <form method="post" action="/setup/ai-backup" data-confirm="Remove the {{ b.name }} key?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="service" value="{{ b.key }}"><input type="hidden" name="remove" value="1"><button class="btn" data-busy="Removing…">Remove</button></form>
+        {% else %}
+        <form method="post" action="/setup/ai-backup" class="key-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="service" value="{{ b.key }}"><label class="sr-only" for="k-{{ b.key }}">{{ b.name }} key</label><input id="k-{{ b.key }}" name="key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the key…" required><button class="btn" data-busy="Checking…">Save</button></form>
+        {% endif %}
+      </span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
 <section class="panel" aria-labelledby="ch-h">
   <h2 id="ch-h">Channels</h2>
   {% if channels %}

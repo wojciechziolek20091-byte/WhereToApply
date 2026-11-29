@@ -87,13 +87,13 @@ def test_channel_uploads_newest_first_in_pages() -> None:
 
 
 def test_newest_first_then_older_then_more_clips(env, tmp_path: Path) -> None:
-    ac, _, _ = setup(env, target=6, short={"vid0000000b"})
+    ac, _, _ = setup(env, target=5, short={"vid0000000b"})  # keeps 2 days: 10 clips
     s = ac.step(DAY1)
     assert s.action == "started" and s.video_id == "vid0000000a"
     row = env[2].execute("SELECT * FROM videos WHERE id = 'vid0000000a'").fetchone()
     m = json.loads(row["meta_json"])
-    assert m["origin"] == "autoclip" and m["clip_count"] == 6
-    assert ac.step(DAY1).action == "enough"  # 6 clips on the way covers a day of 6
+    assert m["origin"] == "autoclip" and m["clip_count"] == 10
+    assert ac.step(DAY1).action == "enough"  # 10 on the way covers two days of 5
     finish(env, "vid0000000a", tmp_path)
 
     s = ac.step(DAY1)  # b is too short (skipped), so the next page's c
@@ -192,3 +192,36 @@ def test_autoclipper_tab(config_dir: Path, monkeypatch) -> None:
     r = c.post("/autoclip/stop", data={"csrf": csrf}, follow_redirects=True)
     assert "Autoclipper off" in r.text
     assert not load_config(config_dir, env_file=None).settings.autoclip.enabled
+
+
+def test_waits_for_the_ai_instead_of_queueing_more(env, tmp_path: Path) -> None:
+    ac, _, _ = setup(env, target=20)
+    assert ac.step(DAY1).action == "started"
+    env[2].execute(
+        "UPDATE videos SET state = 'transcribed', next_attempt_at = ? WHERE id = 'vid0000000a'",
+        (db.iso(DAY1 + timedelta(hours=5)),),
+    )
+    s = ac.step(DAY1)
+    assert s.action == "waiting_ai" and "1 video" in s.detail
+
+
+def test_ai_status_for_the_panel(env) -> None:
+    now = DAY1
+    db.kv_set(env[2], "ai:state", json.dumps({
+        "openrouter": {"name": "OpenRouter", "out_until": (now + timedelta(hours=3)).timestamp()},
+        "groq": {"name": "Groq", "out_until": None}}))  # fmt: skip
+    st = autoclip.ai_status(env[2], now)
+    assert not st["all_out"] and st["back"] == now + timedelta(hours=3)
+    db.kv_set(
+        env[2],
+        "ai:state",
+        json.dumps(
+            {
+                "openrouter": {
+                    "name": "OpenRouter",
+                    "out_until": (now + timedelta(hours=3)).timestamp(),
+                }
+            }
+        ),
+    )
+    assert autoclip.ai_status(env[2], now)["all_out"]

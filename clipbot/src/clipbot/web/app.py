@@ -294,6 +294,8 @@ def create_app(
         view["accounts"] = [label for _, label in turns] or [
             a.label for a in tiktok_accounts(cfg) if not a.problem
         ]
+        view["ai"] = autoclip.ai_status(conn, now)
+        view["backups"] = sum(1 for b in backup_ai_status(cfg) if b["ready"])
         view["practice"] = cfg.settings.dry_run
         view["tiktok"] = bool(tiktok_label(cfg))
         view["mode"] = cfg.settings.publish.accounts_mode
@@ -1063,6 +1065,29 @@ def create_app(
             return back("/setup/ai" + _from(form), str(e), error=True)
         return back(next_url(form, "ai"), f"AI key saved. {msg}")
 
+    @app.post("/setup/ai-backup", dependencies=post_deps)
+    async def setup_ai_backup(request: Request) -> RedirectResponse:
+        """Save (or remove) a free backup AI service's key."""
+        from clipbot.select.backups import SERVICES
+
+        form = await request.form()
+        service = str(form.get("service", ""))
+        svc = SERVICES.get(service)
+        if svc is None or svc.env is None:
+            return back("/settings", "Unknown AI service.", error=True)
+        if form.get("remove") == "1":
+            acc.write_env(env_path, {svc.env: None})
+            return back("/settings", f"{svc.name} removed.")
+        try:
+            msg = acc.check_backup_ai(service, str(form.get("key", "")))
+            acc.write_env(env_path, {svc.env: str(form["key"]).strip()})
+        except acc.SetupError as e:
+            return back("/settings", str(e), error=True)
+        return back(
+            "/settings",
+            f"{svc.name} saved. {msg} It takes over when the free OpenRouter requests run out.",
+        )
+
     @app.post("/setup/youtube", dependencies=post_deps)
     async def setup_youtube(request: Request) -> RedirectResponse:
         form = await request.form()
@@ -1267,6 +1292,25 @@ def turn_accounts(cfg: AppConfig) -> list[tuple[str, str]]:
     return found if len(found) > 1 else []
 
 
+def backup_ai_status(cfg: AppConfig) -> list[dict[str, Any]]:
+    """The free backup AI services: whether each is set up (Ollama: running here)."""
+    from clipbot.select.backups import ORDER, SERVICES
+
+    out = []
+    for key in ORDER:
+        svc = SERVICES[key]
+        if svc.env is None:
+            from clipbot.select.backups import ollama_running
+
+            ready = cfg.settings.llm.use_ollama and ollama_running()
+        else:
+            v = getattr(cfg.secrets, f"{key}_api_key", None)
+            ready = bool(v and v.get_secret_value())
+        out.append({"key": key, "name": svc.name, "ready": ready, "signup": svc.signup,
+                    "needs_key": svc.env is not None})  # fmt: skip
+    return out
+
+
 def set_poster(config_dir: Path, poster: str) -> None:
     """Switch how clipbot posts, keeping settings.yaml comments."""
     set_publish_option(config_dir, "poster", poster)
@@ -1332,6 +1376,7 @@ def account_status(cfg: AppConfig) -> dict[str, Any]:
 
     return {
         "ai": acc.mask(val(s.openrouter_api_key)),
+        "backup_ai": backup_ai_status(cfg),
         "ai_source": ai_source(cfg),
         "youtube": acc.mask(val(s.youtube_api_key)),
         "tiktok": tiktok_label(cfg),

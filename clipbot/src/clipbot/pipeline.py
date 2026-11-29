@@ -75,6 +75,9 @@ from clipbot.transcribe import transcribe as run_transcribe
 
 log = get_logger(__name__)
 
+SINGLE_REQUEST_UP_TO = 150 * 60  # seconds of video read in one AI request
+LONG_WINDOW = 120 * 60  # longer videos: two-hour windows
+
 # After the first failed download: retry after 1 h, 6 h, 16 h (about 24 h in all),
 # then give up and alert (brief 4.2).
 ACQUIRE_RETRY_DELAYS = (timedelta(hours=1), timedelta(hours=6), timedelta(hours=16))
@@ -161,8 +164,20 @@ class Pipeline:
         if self._router is None:
             from clipbot.select.llm import router_from_config
 
-            self._router = router_from_config(self.cfg, on_paid_usage=self._paid_usage)
+            self._router = router_from_config(
+                self.cfg, on_paid_usage=self._paid_usage, on_state=self._ai_state
+            )
         return self._router
+
+    def _ai_state(self, state: dict[str, Any]) -> None:
+        """Keep the AI services' state (which are used up until when) for the
+        dashboard. Its own connection: this can run on a worker thread."""
+        conn = db.connect(self.paths.db)
+        try:
+            with db.tx(conn):
+                db.kv_set(conn, "ai:state", json.dumps(state))
+        finally:
+            conn.close()
 
     def _paid_usage(self, model: str, cost: float) -> None:
         self.alert(
@@ -866,13 +881,18 @@ class Pipeline:
         log_dir = self.paths.work_dir(video_id) / "select"
         log_dir.mkdir(parents=True, exist_ok=True)
 
-        wins = windows(tr.duration)
+        # One AI request per window, and every request counts against the free
+        # daily allowance: free models read 128k+ tokens, so videos up to 2.5
+        # hours go in one request (two hours of speech is about 30k tokens).
+        wins = windows(tr.duration, chunk_above=SINGLE_REQUEST_UP_TO, window=LONG_WINDOW)
         per_window: list[list[Any]] = []
         cost = [0.0]
         lang = self.cfg.settings.post.language
         lang_name = None if lang == "original" else CAPTION_LANGUAGES[lang]
 
         def ask(messages: list[dict[str, str]]) -> Any:
+            # Only models that can read the whole window: about 4 characters a token.
+            need = sum(len(m["content"]) for m in messages) // 3 + 8000
             return self.router.complete_json(
                 purpose="select",
                 messages=messages,
@@ -880,6 +900,7 @@ class Pipeline:
                 schema=clip_schema(lang_name),
                 schema_name="clips",
                 max_tokens=6000,
+                min_context=max(self.cfg.settings.llm.min_context_tokens, need),
             )
 
         def gather(avoid: list[tuple[float, float]], n: int, tag: str) -> list[list[Any]]:

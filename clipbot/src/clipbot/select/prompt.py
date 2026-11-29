@@ -117,14 +117,17 @@ def fmt_ts(sec: float) -> str:
     return f"{int(m):02d}:{s:04.1f}"
 
 
-def windows(duration: float) -> list[tuple[float, float]]:
-    """One window for short videos; otherwise 20-minute windows overlapping by 2."""
-    if duration <= CHUNK_ABOVE:
+def windows(
+    duration: float, chunk_above: float = CHUNK_ABOVE, window: float = WINDOW
+) -> list[tuple[float, float]]:
+    """One window for short videos; otherwise windows of `window` seconds
+    overlapping by 2 minutes."""
+    if duration <= chunk_above:
         return [(0.0, duration)]
     out = []
     start = 0.0
     while True:
-        end = min(start + WINDOW, duration)
+        end = min(start + window, duration)
         out.append((start, end))
         if end >= duration:
             break
